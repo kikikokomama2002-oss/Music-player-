@@ -28,6 +28,8 @@ import android.provider.Settings;
 import android.util.Base64;
 import android.util.Size;
 import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
@@ -119,6 +121,10 @@ public class CadenceAudioPlugin extends Plugin {
     @Nullable
     private JSONObject pendingScopedPatch;
     private boolean pendingScopedIsBatch = false;
+    @Nullable private PluginCall pendingScopedDeleteCall;
+    @Nullable private PluginCall pendingScopedWriteCall;
+    @Nullable private ActivityResultLauncher<IntentSenderRequest> scopedDeleteLauncher;
+    @Nullable private ActivityResultLauncher<IntentSenderRequest> scopedWriteLauncher;
 
     @Nullable
     private MediaController mediaController;
@@ -179,6 +185,22 @@ public class CadenceAudioPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
+        scopedDeleteLauncher = getBridge().registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            result -> {
+                PluginCall savedCall = pendingScopedDeleteCall;
+                pendingScopedDeleteCall = null;
+                handleScopedDeleteResult(savedCall, result);
+            }
+        );
+        scopedWriteLauncher = getBridge().registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            result -> {
+                PluginCall savedCall = pendingScopedWriteCall;
+                pendingScopedWriteCall = null;
+                handleScopedWriteResult(savedCall, result);
+            }
+        );
         CadencePlaybackService.setServiceEventListener(new CadencePlaybackService.ServiceEventListener() {
             @Override
             public void onWidgetFavoriteToggled(String trackId, boolean isFavorite) {
@@ -2042,9 +2064,13 @@ public class CadenceAudioPlugin extends Plugin {
                     PendingIntent pi = MediaStore.createDeleteRequest(getContext().getContentResolver(), uris);
                     pendingScopedTracks = tracksArray;
                     IntentSenderRequest req = new IntentSenderRequest.Builder(pi.getIntentSender()).build();
-                    startIntentSenderForResult(call, req, "handleScopedDeleteResult");
+                    if (scopedDeleteLauncher == null) throw new IllegalStateException("Delete permission launcher is unavailable.");
+                    pendingScopedDeleteCall = call;
+                    scopedDeleteLauncher.launch(req);
                     return;
                 } catch (Exception ex) {
+                    pendingScopedDeleteCall = null;
+                    pendingScopedTracks = null;
                     // Fall through to direct deletion attempt if createDeleteRequest fails
                 }
             }
@@ -2053,7 +2079,6 @@ public class CadenceAudioPlugin extends Plugin {
         executeDirectDelete(call, tracksArray);
     }
 
-    @ActivityCallback
     private void handleScopedDeleteResult(PluginCall call, ActivityResult result) {
         JSArray tracksArray = pendingScopedTracks;
         pendingScopedTracks = null;
@@ -2148,16 +2173,21 @@ public class CadenceAudioPlugin extends Plugin {
                     pendingScopedPatch = patchObj;
                     pendingScopedIsBatch = isBatch;
                     IntentSenderRequest req = new IntentSenderRequest.Builder(pi.getIntentSender()).build();
-                    startIntentSenderForResult(call, req, "handleScopedWriteResult");
+                    if (scopedWriteLauncher == null) throw new IllegalStateException("Write permission launcher is unavailable.");
+                    pendingScopedWriteCall = call;
+                    scopedWriteLauncher.launch(req);
                     return;
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                    pendingScopedWriteCall = null;
+                    pendingScopedTracks = null;
+                    pendingScopedPatch = null;
+                }
             }
         }
 
         executeNativeTagWrite(call, tracksArray, patchObj, isBatch);
     }
 
-    @ActivityCallback
     private void handleScopedWriteResult(PluginCall call, ActivityResult result) {
         JSArray tracksArray = pendingScopedTracks;
         JSONObject patchObj = pendingScopedPatch;
