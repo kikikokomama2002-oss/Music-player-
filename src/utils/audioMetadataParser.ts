@@ -1,11 +1,83 @@
+import type { ReplayGainMetadata } from '../types/music';
+import {
+  parseItunNormGainDb,
+  parseR128GainDbValue,
+  parseReplayGainDbValue,
+  parseReplayGainPeakValue,
+} from './replayGain';
+
 export interface ParsedAudioTags {
   title?: string;
   artist?: string;
   album?: string;
+  albumArtist?: string;
+  genre?: string;
+  year?: number;
   trackNumber?: number;
+  discNumber?: number;
   lyrics?: string;
+  replayGain?: ReplayGainMetadata;
   artworkBytes?: Uint8Array;
   artworkMime?: string;
+}
+
+function applyReplayGainKeyValue(
+  result: ParsedAudioTags,
+  rawKey: string,
+  rawValue: string
+): void {
+  const key = rawKey.trim().toUpperCase().replace(/\s+/g, '_');
+  const val = rawValue.trim();
+  if (!val) return;
+
+  const ensureRg = (): ReplayGainMetadata => {
+    if (!result.replayGain) {
+      result.replayGain = { source: 'tag' };
+    }
+    return result.replayGain;
+  };
+
+  if (key === 'REPLAYGAIN_TRACK_GAIN') {
+    const db = parseReplayGainDbValue(val);
+    if (db !== undefined) ensureRg().trackGainDb = db;
+  } else if (key === 'REPLAYGAIN_TRACK_PEAK') {
+    const peak = parseReplayGainPeakValue(val);
+    if (peak !== undefined) ensureRg().trackPeak = peak;
+  } else if (key === 'REPLAYGAIN_ALBUM_GAIN') {
+    const db = parseReplayGainDbValue(val);
+    if (db !== undefined) ensureRg().albumGainDb = db;
+  } else if (key === 'REPLAYGAIN_ALBUM_PEAK') {
+    const peak = parseReplayGainPeakValue(val);
+    if (peak !== undefined) ensureRg().albumPeak = peak;
+  } else if (key === 'R128_TRACK_GAIN') {
+    const db = parseR128GainDbValue(val);
+    if (db !== undefined) ensureRg().trackGainDb = db;
+  } else if (key === 'R128_ALBUM_GAIN') {
+    const db = parseR128GainDbValue(val);
+    if (db !== undefined) ensureRg().albumGainDb = db;
+  } else if (key === 'ITUNNORM') {
+    const db = parseItunNormGainDb(val);
+    if (db !== undefined && result.replayGain?.trackGainDb === undefined) {
+      ensureRg().trackGainDb = db;
+    }
+  }
+}
+
+function normalizeId3Genre(raw: string): string {
+  const cleaned = raw.replace(/^\(\d+\)\s*/, '').trim();
+  return cleaned || raw.trim();
+}
+
+function parsePositiveIntPrefix(raw: string): number | undefined {
+  const n = parseInt(raw.split('/')[0].trim(), 10);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+function parseYearValue(raw: string): number | undefined {
+  const m = raw.match(/(\d{4})/);
+  if (!m) return undefined;
+  const yr = parseInt(m[1], 10);
+  return Number.isFinite(yr) && yr >= 1900 && yr <= 2199 ? yr : undefined;
 }
 
 function readSynchsafeInt(bytes: Uint8Array, offset: number): number {
@@ -257,13 +329,24 @@ function parseId3v2(bytes: Uint8Array): ParsedAudioTags | null {
       } else if (frameId === 'TP1' && payload.length > 1) {
         const val = decodeText(payload.subarray(1), payload[0]);
         if (val) result.artist = val;
+      } else if (frameId === 'TP2' && payload.length > 1) {
+        const val = decodeText(payload.subarray(1), payload[0]);
+        if (val) result.albumArtist = val;
       } else if (frameId === 'TAL' && payload.length > 1) {
         const val = decodeText(payload.subarray(1), payload[0]);
         if (val) result.album = val;
+      } else if (frameId === 'TCO' && payload.length > 1) {
+        const val = normalizeId3Genre(decodeText(payload.subarray(1), payload[0]));
+        if (val) result.genre = val;
+      } else if ((frameId === 'TYE' || frameId === 'TDA') && payload.length > 1) {
+        const yr = parseYearValue(decodeText(payload.subarray(1), payload[0]));
+        if (yr) result.year = yr;
       } else if (frameId === 'TRK' && payload.length > 1) {
-        const raw = decodeText(payload.subarray(1), payload[0]);
-        const n = parseInt(raw.split('/')[0], 10);
-        if (Number.isFinite(n) && n > 0) result.trackNumber = n;
+        const n = parsePositiveIntPrefix(decodeText(payload.subarray(1), payload[0]));
+        if (n) result.trackNumber = n;
+      } else if (frameId === 'TPA' && payload.length > 1) {
+        const d = parsePositiveIntPrefix(decodeText(payload.subarray(1), payload[0]));
+        if (d) result.discNumber = d;
       } else if (frameId === 'ULT' && payload.length > 5 && !result.lyrics) {
         const enc = payload[0];
         const isUtf16 = enc === 1 || enc === 2;
@@ -271,6 +354,14 @@ function parseId3v2(bytes: Uint8Array): ParsedAudioTags | null {
         const textStart = Math.min(payload.length, descEnd + (isUtf16 ? 2 : 1));
         const text = decodeText(payload.subarray(textStart), enc);
         if (text) result.lyrics = text;
+      } else if (frameId === 'TXX' && payload.length > 2) {
+        const enc = payload[0];
+        const isUtf16 = enc === 1 || enc === 2;
+        const descEnd = findNullTerminator(payload, 1, isUtf16);
+        const desc = decodeText(payload.subarray(1, descEnd), enc);
+        const valStart = Math.min(payload.length, descEnd + (isUtf16 ? 2 : 1));
+        const val = decodeText(payload.subarray(valStart), enc);
+        if (desc && val) applyReplayGainKeyValue(result, desc, val);
       } else if (frameId === 'PIC' && payload.length > 6) {
         const enc = payload[0];
         const isUtf16 = enc === 1 || enc === 2;
@@ -341,13 +432,24 @@ function parseId3v2(bytes: Uint8Array): ParsedAudioTags | null {
     } else if (frameId === 'TPE1' && payload.length > 1) {
       const val = decodeText(payload.subarray(1), payload[0]);
       if (val) result.artist = val;
+    } else if (frameId === 'TPE2' && payload.length > 1) {
+      const val = decodeText(payload.subarray(1), payload[0]);
+      if (val) result.albumArtist = val;
     } else if (frameId === 'TALB' && payload.length > 1) {
       const val = decodeText(payload.subarray(1), payload[0]);
       if (val) result.album = val;
+    } else if (frameId === 'TCON' && payload.length > 1) {
+      const val = normalizeId3Genre(decodeText(payload.subarray(1), payload[0]));
+      if (val) result.genre = val;
+    } else if ((frameId === 'TYER' || frameId === 'TDRC') && payload.length > 1) {
+      const yr = parseYearValue(decodeText(payload.subarray(1), payload[0]));
+      if (yr) result.year = yr;
     } else if (frameId === 'TRCK' && payload.length > 1) {
-      const raw = decodeText(payload.subarray(1), payload[0]);
-      const parsed = parseInt(raw.split('/')[0], 10);
-      if (Number.isFinite(parsed) && parsed > 0) result.trackNumber = parsed;
+      const parsed = parsePositiveIntPrefix(decodeText(payload.subarray(1), payload[0]));
+      if (parsed) result.trackNumber = parsed;
+    } else if (frameId === 'TPOS' && payload.length > 1) {
+      const parsed = parsePositiveIntPrefix(decodeText(payload.subarray(1), payload[0]));
+      if (parsed) result.discNumber = parsed;
     } else if (frameId === 'USLT' && payload.length > 5 && !result.lyrics) {
       const encoding = payload[0];
       const isUtf16 = encoding === 1 || encoding === 2;
@@ -376,6 +478,35 @@ function parseId3v2(bytes: Uint8Array): ParsedAudioTags | null {
         }
         if (lrcLines.length > 0) {
           result.lyrics = lrcLines.join('\n');
+        }
+      }
+    } else if (frameId === 'TXXX' && payload.length > 2) {
+      const encoding = payload[0];
+      const isUtf16 = encoding === 1 || encoding === 2;
+      const descEnd = findNullTerminator(payload, 1, isUtf16);
+      const desc = decodeText(payload.subarray(1, descEnd), encoding);
+      const valStart = Math.min(payload.length, descEnd + (isUtf16 ? 2 : 1));
+      const val = decodeText(payload.subarray(valStart), encoding);
+      if (desc && val) {
+        applyReplayGainKeyValue(result, desc, val);
+      }
+    } else if (frameId === 'RVA2' && payload.length >= 6) {
+      // Relative Volume Adjustment (channel 1 = master volume, signed fixed point 1/512 dB)
+      const identEnd = findNullTerminator(payload, 0, false);
+      const ident = asciiDecoder.decode(payload.subarray(0, identEnd)).trim().toLowerCase();
+      let rvaPos = identEnd + 1;
+      if (rvaPos + 4 <= payload.length) {
+        const channel = payload[rvaPos];
+        const adjSigned =
+          ((payload[rvaPos + 1] << 8) | payload[rvaPos + 2]) << 16 >> 16;
+        const gainDb = Math.round((adjSigned / 512) * 100) / 100;
+        if (channel === 1) {
+          if (!result.replayGain) result.replayGain = { source: 'tag' };
+          if (ident.includes('album') && result.replayGain.albumGainDb === undefined) {
+            result.replayGain.albumGainDb = gainDb;
+          } else if (result.replayGain.trackGainDb === undefined) {
+            result.replayGain.trackGainDb = gainDb;
+          }
         }
       }
     } else if (frameId === 'APIC' && payload.length > 4) {
@@ -487,10 +618,18 @@ function parseVorbisCommentPayload(
       const v = entry.slice(eq + 1).trim();
       if (k === 'TITLE' && v) result.title = v;
       else if (k === 'ARTIST' && v) result.artist = v;
+      else if ((k === 'ALBUMARTIST' || k === 'ALBUM ARTIST') && v) result.albumArtist = v;
       else if (k === 'ALBUM' && v) result.album = v;
-      else if (k === 'TRACKNUMBER' && v) {
-        const n = parseInt(v.split('/')[0], 10);
-        if (Number.isFinite(n) && n > 0) result.trackNumber = n;
+      else if (k === 'GENRE' && v) result.genre = v;
+      else if ((k === 'DATE' || k === 'YEAR') && v) {
+        const yr = parseYearValue(v);
+        if (yr) result.year = yr;
+      } else if (k === 'TRACKNUMBER' && v) {
+        const n = parsePositiveIntPrefix(v);
+        if (n) result.trackNumber = n;
+      } else if ((k === 'DISCNUMBER' || k === 'DISC') && v) {
+        const d = parsePositiveIntPrefix(v);
+        if (d) result.discNumber = d;
       } else if (
         (k === 'LYRICS' ||
           k === 'UNSYNCEDLYRICS' ||
@@ -513,6 +652,12 @@ function parseVorbisCommentPayload(
             state.artworkPriority = parsedPic.picType === 3 ? 3 : 1;
           }
         }
+      } else if (
+        k.startsWith('REPLAYGAIN_') ||
+        k.startsWith('R128_') ||
+        k === 'ITUNNORM'
+      ) {
+        applyReplayGainKeyValue(result, k, v);
       }
     }
   }
@@ -687,9 +832,13 @@ function parseMp4Atoms(
     } else if (
       type === '\xa9nam' ||
       type === '\xa9ART' ||
+      type === 'aART' ||
       type === '\xa9alb' ||
+      type === '\xa9gen' ||
+      type === '\xa9day' ||
       type === '\xa9lyr' ||
       type === 'trkn' ||
+      type === 'disk' ||
       type === 'covr'
     ) {
       let inner = payloadStart;
@@ -704,13 +853,23 @@ function parseMp4Atoms(
             result.title = utf8.decode(valBytes).trim();
           } else if (type === '\xa9ART') {
             result.artist = utf8.decode(valBytes).trim();
+          } else if (type === 'aART') {
+            result.albumArtist = utf8.decode(valBytes).trim();
           } else if (type === '\xa9alb') {
             result.album = utf8.decode(valBytes).trim();
+          } else if (type === '\xa9gen') {
+            result.genre = utf8.decode(valBytes).trim();
+          } else if (type === '\xa9day') {
+            const yr = parseYearValue(utf8.decode(valBytes).trim());
+            if (yr) result.year = yr;
           } else if (type === '\xa9lyr' && !result.lyrics) {
             result.lyrics = utf8.decode(valBytes).trim();
           } else if (type === 'trkn' && valBytes.length >= 4) {
             const trk = (valBytes[2] << 8) | valBytes[3];
             if (trk > 0) result.trackNumber = trk;
+          } else if (type === 'disk' && valBytes.length >= 4) {
+            const dsk = (valBytes[2] << 8) | valBytes[3];
+            if (dsk > 0) result.discNumber = dsk;
           } else if (
             type === 'covr' &&
             !result.artworkBytes &&
@@ -730,6 +889,25 @@ function parseMp4Atoms(
           break;
         }
         inner += dSize;
+      }
+    } else if (type === '----') {
+      // iTunes freeform metadata atom: contains 'mean', 'name', 'data' children
+      let inner = payloadStart;
+      let atomName = '';
+      let atomVal = '';
+      while (inner + 8 <= atomEnd) {
+        const cSize = readUint32BE(bytes, inner);
+        const cType = ascii.decode(bytes.subarray(inner + 4, inner + 8));
+        if (cSize < 8 || inner + cSize > atomEnd) break;
+        if (cType === 'name' && cSize > 12) {
+          atomName = utf8.decode(bytes.subarray(inner + 12, inner + cSize)).trim();
+        } else if (cType === 'data' && cSize > 16) {
+          atomVal = utf8.decode(bytes.subarray(inner + 16, inner + cSize)).trim();
+        }
+        inner += cSize;
+      }
+      if (atomName && atomVal) {
+        applyReplayGainKeyValue(result, atomName, atomVal);
       }
     }
 

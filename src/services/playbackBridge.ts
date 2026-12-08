@@ -3,20 +3,45 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import type {
   AudioEffectsState,
   AudioFocusMode,
+  CrossfadeCurve,
+  HeadsetButtonAction,
+  HeadsetButtonConfig,
   PermissionStatus,
+  PlaybackProgressSnapshot,
   PlaybackSnapshot,
   RepeatMode,
+  ReplayGainMetadata,
+  ReplayGainSettings,
   Track,
+  TrackTagEditResult,
+  TrackTagPatch,
 } from '../types/music';
+import {
+  clampCrossfadeDurationSec,
+  computeCrossfadeGains,
+  resolveEffectiveCrossfadeSec,
+} from '../utils/crossfadeEngine';
 import { getNextTrackId, getPreviousTrackId } from '../utils/musicLogic';
+import {
+  computeReplayGainAdjustment,
+  DEFAULT_REPLAYGAIN_SETTINGS,
+  sanitizeReplayGainSettings,
+} from '../utils/replayGain';
+import {
+  mapNativeScannedTracks,
+  normalizeNativePermissionResponse,
+} from '../utils/scanController';
 import {
   clearStoredWebTracks,
   clearWebArtworkCache,
+  deleteWebTracks,
+  getWebTrackFingerprints,
   importWebAudioFiles,
   loadStoredWebTracks,
   loadTrackCustomLyrics,
   lookupWebLyrics,
   refreshWebLibraryMetadata,
+  updateWebTrackTags,
 } from '../utils/webFileStore';
 
 interface NativePermissionResponse {
@@ -35,6 +60,10 @@ interface NativeScanResponse {
     artist: string;
     album: string;
     albumId: string;
+    albumArtist?: string;
+    genre?: string;
+    year?: number;
+    discNumber?: number;
     durationSec: number;
     durationMs: number;
     trackNumber: number;
@@ -46,8 +75,22 @@ interface NativeScanResponse {
     folderPath: string;
     folderName: string;
     artworkPath: string;
+    thumbnailPath?: string;
+    replayGain?: ReplayGainMetadata;
   }>;
   scannedAt: number;
+}
+
+interface NativeQueueItem {
+  id: string;
+  uri: string;
+  title: string;
+  artist: string;
+  album: string;
+  artworkPath: string;
+  artworkUrl?: string;
+  formatLabel?: string;
+  replayGain?: ReplayGainMetadata;
 }
 
 interface CadenceAudioNativePlugin {
@@ -67,28 +110,22 @@ interface CadenceAudioNativePlugin {
     pauseOnNoisy: boolean;
     audioFocusMode: AudioFocusMode;
   }): Promise<void>;
+  setCrossfadeSettings(opts: {
+    enabled: boolean;
+    durationSec: number;
+    gaplessPlayback: boolean;
+  }): Promise<void>;
+  setReplayGainSettings(opts: ReplayGainSettings): Promise<void>;
+  setHeadsetButtonConfig(opts: HeadsetButtonConfig): Promise<void>;
+  syncWidgetFavorites(opts: { favoriteIds: string[] }): Promise<void>;
   setQueueAndPlay(opts: {
-    tracks: Array<{
-      id: string;
-      uri: string;
-      title: string;
-      artist: string;
-      album: string;
-      artworkPath: string;
-    }>;
+    tracks: NativeQueueItem[];
     startIndex: number;
     startPositionMs: number;
     autoPlay: boolean;
   }): Promise<void>;
   updateQueue(opts: {
-    tracks: Array<{
-      id: string;
-      uri: string;
-      title: string;
-      artist: string;
-      album: string;
-      artworkPath: string;
-    }>;
+    tracks: NativeQueueItem[];
     currentIndex: number;
   }): Promise<void>;
   play(): Promise<void>;
@@ -115,7 +152,45 @@ interface CadenceAudioNativePlugin {
   setBassBoost(opts: { strength: number }): Promise<void>;
   setVirtualizer(opts: { strength: number }): Promise<void>;
   setSleepTimer(opts: { minutes: number }): Promise<{ endAtMs: number }>;
-  shareTrack(opts: { filePath: string; uri: string; title: string }): Promise<void>;
+  shareTrack(opts: {
+    filePath: string;
+    uri: string;
+    title: string;
+  }): Promise<void>;
+  computeAudioFingerprints(opts: {
+    tracks: Array<{
+      id: string;
+      uri: string;
+      filePath: string;
+      sizeBytes: number;
+    }>;
+  }): Promise<{ fingerprints: Record<string, string> }>;
+  writeTrackTags(opts: {
+    tracks: Array<{
+      id: string;
+      uri: string;
+      filePath: string;
+      formatLabel: string;
+    }>;
+    patch: Record<string, unknown>;
+    isBatch: boolean;
+  }): Promise<TrackTagEditResult>;
+  deleteLocalTracks(opts: {
+    tracks: Array<{
+      id: string;
+      uri: string;
+      filePath: string;
+    }>;
+  }): Promise<{
+    deletedIds: string[];
+    failedIds: string[];
+    cancelled?: boolean;
+  }>;
+  exportBackupFile(opts: {
+    filename: string;
+    json: string;
+  }): Promise<{ saved: boolean; cancelled?: boolean; uri?: string }>;
+  getDisplayPerformanceInfo(): Promise<Record<string, unknown>>;
   addListener(
     eventName: 'playbackStateChanged',
     listenerFunc: (state: {
@@ -131,7 +206,15 @@ interface CadenceAudioNativePlugin {
   ): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'playbackError',
-    listenerFunc: (err: { message: string }) => void
+    listenerFunc: (err: { message: string; trackId?: string }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'widgetFavoriteToggled',
+    listenerFunc: (payload: { trackId: string; isFavorite: boolean }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'headsetActionTriggered',
+    listenerFunc: (payload: { action: HeadsetButtonAction }) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -139,21 +222,47 @@ const CadenceAudio = registerPlugin<CadenceAudioNativePlugin>('CadenceAudio');
 
 const WEB_EQ_FREQS = [60, 230, 910, 3600, 14000];
 
+type DeckId = 'A' | 'B';
+
+interface WebDeck {
+  id: DeckId;
+  audio: HTMLAudioElement;
+  sourceNode: MediaElementAudioSourceNode | null;
+  deckGainNode: GainNode | null;
+  rgLinear: number;
+  fadeScalar: number;
+}
+
 class PlaybackBridge {
   public readonly isNativeAndroid =
     Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 
   private stateListeners = new Set<(snapshot: PlaybackSnapshot) => void>();
+  private progressListeners = new Set<() => void>();
   private errorListeners = new Set<(message: string) => void>();
+  private widgetFavoriteListeners = new Set<
+    (payload: { trackId: string; isFavorite: boolean }) => void
+  >();
+  private headsetActionListeners = new Set<
+    (payload: { action: HeadsetButtonAction }) => void
+  >();
   private nativeListenersBound = false;
 
-  // Web HTMLAudio + Web Audio EQ Graph (only used in browser mode)
-  private webAudioEl: HTMLAudioElement | null = null;
+  private lastStructuralKey = '';
+  private progressSnapshot: PlaybackProgressSnapshot = {
+    isPlaying: false,
+    currentTrackId: null,
+    positionSec: 0,
+    durationSec: 0,
+  };
+
+  // Dual-deck HTMLAudio + shared Web Audio EQ/Gain/Analyser Graph
   private webAudioCtx: AudioContext | null = null;
-  private webSourceNode: MediaElementAudioSourceNode | null = null;
+  private webDecks: Record<DeckId, WebDeck | null> = { A: null, B: null };
+  private activeDeckId: DeckId = 'A';
   private webEqNodes: BiquadFilterNode[] = [];
   private webBassNode: BiquadFilterNode | null = null;
-  private webGainNode: GainNode | null = null;
+  private webMasterGainNode: GainNode | null = null;
   private webAnalyser: AnalyserNode | null = null;
 
   private webTracks: Track[] = [];
@@ -164,13 +273,80 @@ class PlaybackBridge {
   private webSpeed = 1.0;
   private webTargetVolume = 0.8;
   private webMuted = false;
-  private webCrossfadeSec = 0;
-  private webCrossfadingOut = false;
+
+  // Phase 2 settings state
+  private webCrossfadeEnabled = false;
+  private webCrossfadeDurationSec = 4;
+  private webCrossfadeCurve: CrossfadeCurve = 'equal-power';
+  private webGaplessPlayback = true;
+  private replayGainSettings: ReplayGainSettings = { ...DEFAULT_REPLAYGAIN_SETTINGS };
+  private webCrossfadeAnim: {
+    rafId: number | null;
+    outgoingDeckId: DeckId;
+    incomingDeckId: DeckId;
+    startedAtMs: number;
+    durationMs: number;
+  } | null = null;
+
   private webEqEnabled = true;
   private webBandLevelsMb = [0, 0, 0, 0, 0];
   private webBassBoostStrength = 0;
   private webSleepTimerId: number | null = null;
   private webSleepEndAtMs = 0;
+
+  public subscribeProgress = (listener: () => void): (() => void) => {
+    this.progressListeners.add(listener);
+    return () => {
+      this.progressListeners.delete(listener);
+    };
+  };
+
+  public subscribeWidgetFavorite = (
+    listener: (payload: { trackId: string; isFavorite: boolean }) => void
+  ): (() => void) => {
+    this.widgetFavoriteListeners.add(listener);
+    return () => {
+      this.widgetFavoriteListeners.delete(listener);
+    };
+  };
+
+  public subscribeHeadsetAction = (
+    listener: (payload: { action: HeadsetButtonAction }) => void
+  ): (() => void) => {
+    this.headsetActionListeners.add(listener);
+    return () => {
+      this.headsetActionListeners.delete(listener);
+    };
+  };
+
+  public getProgressSnapshot = (): PlaybackProgressSnapshot => {
+    return this.progressSnapshot;
+  };
+
+  private publishSnapshot(snap: PlaybackSnapshot, forceStructural = false): void {
+    const prev = this.progressSnapshot;
+    const progressChanged =
+      prev.isPlaying !== snap.isPlaying ||
+      prev.currentTrackId !== snap.currentTrackId ||
+      prev.positionSec !== snap.positionSec ||
+      prev.durationSec !== snap.durationSec;
+
+    if (progressChanged) {
+      this.progressSnapshot = {
+        isPlaying: snap.isPlaying,
+        currentTrackId: snap.currentTrackId,
+        positionSec: snap.positionSec,
+        durationSec: snap.durationSec,
+      };
+      this.progressListeners.forEach((cb) => cb());
+    }
+
+    const structuralKey = `${snap.isPlaying ? 1 : 0}|${snap.currentTrackId ?? ''}|${snap.durationSec}|${snap.shuffle ? 1 : 0}|${snap.repeatMode}|${snap.playbackSpeed}|${snap.sleepTimerEndAtMs}`;
+    if (forceStructural || structuralKey !== this.lastStructuralKey) {
+      this.lastStructuralKey = structuralKey;
+      this.stateListeners.forEach((cb) => cb(snap));
+    }
+  }
 
   public async init(
     onState: (snapshot: PlaybackSnapshot) => void,
@@ -193,17 +369,23 @@ class PlaybackBridge {
             playbackSpeed: raw.playbackSpeed || 1.0,
             sleepTimerEndAtMs: raw.sleepTimerEndAtMs || 0,
           };
-          this.stateListeners.forEach((cb) => cb(snap));
+          this.publishSnapshot(snap);
         });
         await CadenceAudio.addListener('playbackError', (err) => {
           this.errorListeners.forEach((cb) =>
-            cb(err.message || 'Unable to play audio file.')
+            cb(err.message || 'Unable to play local audio file.')
           );
+        });
+        await CadenceAudio.addListener('widgetFavoriteToggled', (payload) => {
+          this.widgetFavoriteListeners.forEach((cb) => cb(payload));
+        });
+        await CadenceAudio.addListener('headsetActionTriggered', (payload) => {
+          this.headsetActionListeners.forEach((cb) => cb(payload));
         });
       }
       try {
         const raw = await CadenceAudio.getPlaybackState();
-        onState({
+        const initialSnap: PlaybackSnapshot = {
           isPlaying: Boolean(raw.isPlaying),
           currentTrackId: raw.currentTrackId || null,
           positionSec: Math.round((raw.positionMs || 0) / 100) / 10,
@@ -212,12 +394,13 @@ class PlaybackBridge {
           repeatMode: raw.repeatMode || 'off',
           playbackSpeed: raw.playbackSpeed || 1.0,
           sleepTimerEndAtMs: raw.sleepTimerEndAtMs || 0,
-        });
+        };
+        this.publishSnapshot(initialSnap, true);
       } catch {
         // Ignore initial state query error if service hasn't started yet
       }
     } else {
-      this.ensureWebAudioElement();
+      this.ensureWebDeck(this.activeDeckId);
     }
 
     return () => {
@@ -230,10 +413,7 @@ class PlaybackBridge {
     if (!this.isNativeAndroid) return 'granted';
     try {
       const res = await CadenceAudio.getAudioPermissionStatus();
-      if (res.granted) return 'granted';
-      const normalized = res.media.toLowerCase();
-      if (normalized.includes('denied')) return 'denied';
-      return 'prompt';
+      return normalizeNativePermissionResponse(res);
     } catch {
       return 'unknown';
     }
@@ -243,10 +423,7 @@ class PlaybackBridge {
     if (!this.isNativeAndroid) return 'granted';
     try {
       const res = await CadenceAudio.requestAudioPermissions();
-      if (res.granted) return 'granted';
-      const normalized = res.media.toLowerCase();
-      if (normalized.includes('denied')) return 'denied';
-      return 'prompt';
+      return normalizeNativePermissionResponse(res);
     } catch {
       return 'denied';
     }
@@ -261,13 +438,9 @@ class PlaybackBridge {
   public async scanLibrary(forceRefresh = false): Promise<Track[]> {
     if (this.isNativeAndroid) {
       const res = await CadenceAudio.scanLibrary({ forceRefresh });
-      return (res.tracks ?? []).map((t) => ({
-        ...t,
-        artworkUrl: t.artworkPath
-          ? Capacitor.convertFileSrc(t.artworkPath)
-          : '',
-        source: 'android' as const,
-      }));
+      return mapNativeScannedTracks(res.tracks, (p) =>
+        Capacitor.convertFileSrc(p)
+      );
     }
 
     const stored = await loadStoredWebTracks();
@@ -297,13 +470,17 @@ class PlaybackBridge {
   }
 
   public async clearWebLibrary(): Promise<void> {
+    this.cancelWebCrossfade();
     await clearStoredWebTracks();
     this.webTracks = [];
     this.webQueueIds = [];
     this.webCurrentTrackId = null;
-    if (this.webAudioEl) {
-      this.webAudioEl.pause();
-      this.webAudioEl.src = '';
+    for (const id of ['A', 'B'] as DeckId[]) {
+      const deck = this.webDecks[id];
+      if (deck) {
+        deck.audio.pause();
+        deck.audio.src = '';
+      }
     }
     this.emitWebState();
   }
@@ -323,16 +500,76 @@ class PlaybackBridge {
     pauseOnHeadphoneDisconnect: boolean;
     audioFocusMode: AudioFocusMode;
     crossfadeSec: number;
+    crossfadeEnabled?: boolean;
+    crossfadeCurve?: CrossfadeCurve;
+    gaplessPlayback?: boolean;
   }): Promise<void> {
-    this.webCrossfadeSec = Math.max(0, Math.min(8, opts.crossfadeSec));
+    const enabled =
+      typeof opts.crossfadeEnabled === 'boolean'
+        ? opts.crossfadeEnabled
+        : opts.crossfadeSec > 0;
+    const durationSec = clampCrossfadeDurationSec(
+      opts.crossfadeSec > 0 ? opts.crossfadeSec : this.webCrossfadeDurationSec
+    );
+    const gapless =
+      typeof opts.gaplessPlayback === 'boolean'
+        ? opts.gaplessPlayback
+        : this.webGaplessPlayback;
+
+    this.webCrossfadeEnabled = enabled;
+    this.webCrossfadeDurationSec = durationSec;
+    this.webCrossfadeCurve = opts.crossfadeCurve === 'linear' ? 'linear' : 'equal-power';
+    this.webGaplessPlayback = gapless;
+    if (!enabled) {
+      this.cancelWebCrossfade();
+    }
+
     if (this.isNativeAndroid) {
       try {
         await CadenceAudio.setPlaybackPreferences({
           pauseOnNoisy: opts.pauseOnHeadphoneDisconnect,
           audioFocusMode: opts.audioFocusMode,
         });
+        await CadenceAudio.setCrossfadeSettings({
+          enabled,
+          durationSec,
+          gaplessPlayback: gapless,
+        });
       } catch {
         // Ignore if service unavailable
+      }
+    }
+  }
+
+  public async setReplayGainSettings(raw: ReplayGainSettings): Promise<void> {
+    const safe = sanitizeReplayGainSettings(raw);
+    this.replayGainSettings = safe;
+    this.recomputeActiveWebReplayGain();
+    if (this.isNativeAndroid) {
+      try {
+        await CadenceAudio.setReplayGainSettings(safe);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  public async setHeadsetButtonConfig(config: HeadsetButtonConfig): Promise<void> {
+    if (this.isNativeAndroid) {
+      try {
+        await CadenceAudio.setHeadsetButtonConfig(config);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  public async syncWidgetFavorites(favoriteIds: string[]): Promise<void> {
+    if (this.isNativeAndroid) {
+      try {
+        await CadenceAudio.syncWidgetFavorites({ favoriteIds });
+      } catch {
+        // Ignore
       }
     }
   }
@@ -373,8 +610,10 @@ class PlaybackBridge {
     positionSec: number,
     prefs: { shuffle: boolean; repeatMode: RepeatMode; speed: number }
   ): Promise<void> {
-    if (queueTracks.length === 0) return;
-    const startIndex = queueTracks.findIndex((t) => t.id === trackId);
+    this.cancelWebCrossfade();
+    const validQueue = queueTracks.filter((t) => Boolean(t.uri));
+    if (validQueue.length === 0) return;
+    const startIndex = validQueue.findIndex((t) => t.id === trackId);
     if (startIndex === -1) return;
 
     if (this.isNativeAndroid) {
@@ -382,14 +621,7 @@ class PlaybackBridge {
       await CadenceAudio.setRepeatMode({ mode: prefs.repeatMode });
       await CadenceAudio.setPlaybackSpeed({ speed: prefs.speed });
       await CadenceAudio.setQueueAndPlay({
-        tracks: queueTracks.map((t) => ({
-          id: t.id,
-          uri: t.uri,
-          title: t.title,
-          artist: t.artist,
-          album: t.album,
-          artworkPath: t.artworkPath || '',
-        })),
+        tracks: validQueue.map((t) => this.toNativeQueueItem(t)),
         startIndex,
         startPositionMs: Math.max(0, Math.floor(positionSec * 1000)),
         autoPlay: false,
@@ -397,26 +629,31 @@ class PlaybackBridge {
       return;
     }
 
-    this.webTracks = this.mergeTrackCatalog(this.webTracks, queueTracks);
-    this.webQueueIds = queueTracks.map((t) => t.id);
+    this.webTracks = this.mergeTrackCatalog(this.webTracks, validQueue);
+    this.webQueueIds = validQueue.map((t) => t.id);
     this.webShuffle = prefs.shuffle;
     this.webRepeat = prefs.repeatMode;
     this.webSpeed = prefs.speed;
-    const target = queueTracks[startIndex];
-    const audio = this.ensureWebAudioElement();
+
+    const target = validQueue[startIndex];
+    const deck = this.ensureWebDeck(this.activeDeckId);
     this.webCurrentTrackId = target.id;
-    audio.src = target.uri;
-    audio.playbackRate = prefs.speed;
+    deck.rgLinear = this.resolveTrackReplayGainLinear(target);
+    deck.fadeScalar = 1;
+    deck.audio.src = target.uri;
+    deck.audio.playbackRate = prefs.speed;
+    this.applyDeckOutputGain(deck);
+
     const seekTarget = Math.max(0, positionSec);
     if (seekTarget > 0) {
       const onLoaded = () => {
-        if (Number.isFinite(audio.duration) && seekTarget < audio.duration) {
-          audio.currentTime = seekTarget;
+        if (Number.isFinite(deck.audio.duration) && seekTarget < deck.audio.duration) {
+          deck.audio.currentTime = seekTarget;
         }
-        audio.removeEventListener('loadedmetadata', onLoaded);
+        deck.audio.removeEventListener('loadedmetadata', onLoaded);
         this.emitWebState();
       };
-      audio.addEventListener('loadedmetadata', onLoaded);
+      deck.audio.addEventListener('loadedmetadata', onLoaded);
     }
     this.updateWebMediaSession(target);
     this.emitWebState();
@@ -425,53 +662,44 @@ class PlaybackBridge {
   public async setQueueAndPlay(
     queueTracks: Track[],
     startIndex: number,
-    autoPlay = true
+    autoPlay = true,
+    startPositionSec = 0
   ): Promise<void> {
-    if (queueTracks.length === 0) return;
+    this.cancelWebCrossfade();
+    const validQueue = queueTracks.filter((t) => Boolean(t.uri));
+    if (validQueue.length === 0) return;
+    const safeIdx = Math.max(0, Math.min(startIndex, validQueue.length - 1));
+    const target = validQueue[safeIdx];
 
     if (this.isNativeAndroid) {
       await CadenceAudio.setQueueAndPlay({
-        tracks: queueTracks.map((t) => ({
-          id: t.id,
-          uri: t.uri,
-          title: t.title,
-          artist: t.artist,
-          album: t.album,
-          artworkPath: t.artworkPath || '',
-        })),
-        startIndex,
-        startPositionMs: 0,
+        tracks: validQueue.map((t) => this.toNativeQueueItem(t)),
+        startIndex: safeIdx,
+        startPositionMs: Math.max(0, Math.floor(startPositionSec * 1000)),
         autoPlay,
       });
       return;
     }
 
-    this.webTracks = this.mergeTrackCatalog(this.webTracks, queueTracks);
-    this.webQueueIds = queueTracks.map((t) => t.id);
-    const target = queueTracks[Math.max(0, Math.min(startIndex, queueTracks.length - 1))];
-    await this.playWebTrack(target, autoPlay);
+    this.webTracks = this.mergeTrackCatalog(this.webTracks, validQueue);
+    this.webQueueIds = validQueue.map((t) => t.id);
+    await this.playWebTrack(target, autoPlay, startPositionSec);
   }
 
   public async updateQueue(
     queueTracks: Track[],
     currentIndex: number
   ): Promise<void> {
+    const validQueue = queueTracks.filter((t) => Boolean(t.uri));
     if (this.isNativeAndroid) {
       await CadenceAudio.updateQueue({
-        tracks: queueTracks.map((t) => ({
-          id: t.id,
-          uri: t.uri,
-          title: t.title,
-          artist: t.artist,
-          album: t.album,
-          artworkPath: t.artworkPath || '',
-        })),
-        currentIndex,
+        tracks: validQueue.map((t) => this.toNativeQueueItem(t)),
+        currentIndex: Math.min(currentIndex, Math.max(0, validQueue.length - 1)),
       });
       return;
     }
-    this.webTracks = this.mergeTrackCatalog(this.webTracks, queueTracks);
-    this.webQueueIds = queueTracks.map((t) => t.id);
+    this.webTracks = this.mergeTrackCatalog(this.webTracks, validQueue);
+    this.webQueueIds = validQueue.map((t) => t.id);
   }
 
   public async play(): Promise<void> {
@@ -479,24 +707,19 @@ class PlaybackBridge {
       await CadenceAudio.play();
       return;
     }
-    const audio = this.ensureWebAudioElement();
+    const deck = this.ensureWebDeck(this.activeDeckId);
     this.ensureWebAudioGraph();
     if (this.webAudioCtx?.state === 'suspended') {
       await this.webAudioCtx.resume().catch(() => {});
     }
-    if (!audio.src && this.webCurrentTrackId) {
+    if (!deck.audio.src && this.webCurrentTrackId) {
       const track = this.webTracks.find((t) => t.id === this.webCurrentTrackId);
       if (track) await this.playWebTrack(track, true);
       return;
     }
-    if (this.webGainNode && this.webAudioCtx) {
-      this.webGainNode.gain.setTargetAtTime(
-        this.webMuted ? 0 : this.webTargetVolume,
-        this.webAudioCtx.currentTime,
-        0.02
-      );
-    }
-    await audio.play().catch((err) => {
+    deck.fadeScalar = 1;
+    this.applyDeckOutputGain(deck);
+    await deck.audio.play().catch((err) => {
       this.errorListeners.forEach((cb) =>
         cb(err instanceof Error ? err.message : 'Playback blocked by browser.')
       );
@@ -506,10 +729,11 @@ class PlaybackBridge {
 
   public async pause(): Promise<void> {
     if (this.isNativeAndroid) {
-      await CadenceAudio.pause();
+      await CadenceAudio.pause().catch(() => {});
       return;
     }
-    this.webAudioEl?.pause();
+    this.cancelWebCrossfade();
+    this.getActiveWebDeck()?.audio.pause();
     this.emitWebState();
   }
 
@@ -518,9 +742,10 @@ class PlaybackBridge {
       await CadenceAudio.seekTo({ positionMs: Math.max(0, positionSec * 1000) });
       return;
     }
-    if (this.webAudioEl) {
-      this.webAudioEl.currentTime = Math.max(0, positionSec);
-      this.webCrossfadingOut = false;
+    this.cancelWebCrossfade();
+    const deck = this.getActiveWebDeck();
+    if (deck) {
+      deck.audio.currentTime = Math.max(0, positionSec);
       this.emitWebState();
     }
   }
@@ -530,19 +755,14 @@ class PlaybackBridge {
       await CadenceAudio.skipToNext();
       return;
     }
-    const nextId = getNextTrackId({
-      queueIds: this.webQueueIds,
-      currentTrackId: this.webCurrentTrackId,
-      repeatMode: this.webRepeat,
-      shuffle: this.webShuffle,
-    });
-    if (!nextId) {
-      this.webAudioEl?.pause();
+    this.cancelWebCrossfade();
+    const nextTrack = this.resolveNextWebTrack(this.webCurrentTrackId);
+    if (!nextTrack) {
+      this.getActiveWebDeck()?.audio.pause();
       this.emitWebState();
       return;
     }
-    const nextTrack = this.webTracks.find((t) => t.id === nextId);
-    if (nextTrack) await this.playWebTrack(nextTrack, true);
+    await this.playWebTrack(nextTrack, true);
   }
 
   public async skipToPrevious(): Promise<void> {
@@ -550,15 +770,17 @@ class PlaybackBridge {
       await CadenceAudio.skipToPrevious();
       return;
     }
-    const currentPos = this.webAudioEl?.currentTime ?? 0;
+    this.cancelWebCrossfade();
+    const deck = this.getActiveWebDeck();
+    const currentPos = deck?.audio.currentTime ?? 0;
     const prev = getPreviousTrackId({
       queueIds: this.webQueueIds,
       currentTrackId: this.webCurrentTrackId,
       currentTimeSec: currentPos,
       repeatMode: this.webRepeat,
     });
-    if (prev.restartCurrent && this.webAudioEl) {
-      this.webAudioEl.currentTime = 0;
+    if (prev.restartCurrent && deck) {
+      deck.audio.currentTime = 0;
       await this.play();
       return;
     }
@@ -593,8 +815,11 @@ class PlaybackBridge {
       return;
     }
     this.webSpeed = clamped;
-    if (this.webAudioEl) {
-      this.webAudioEl.playbackRate = clamped;
+    for (const id of ['A', 'B'] as DeckId[]) {
+      const deck = this.webDecks[id];
+      if (deck) {
+        deck.audio.playbackRate = clamped;
+      }
     }
     this.emitWebState();
   }
@@ -603,15 +828,19 @@ class PlaybackBridge {
     const clamped = Math.max(0, Math.min(1, vol));
     this.webTargetVolume = clamped;
     this.webMuted = muted;
-    if (this.webAudioEl) {
-      this.webAudioEl.volume = muted ? 0 : clamped;
-    }
-    if (this.webGainNode && this.webAudioCtx) {
-      this.webGainNode.gain.setTargetAtTime(
+    if (this.webMasterGainNode && this.webAudioCtx) {
+      this.webMasterGainNode.gain.setTargetAtTime(
         muted ? 0 : clamped,
         this.webAudioCtx.currentTime,
         0.02
       );
+    } else {
+      for (const id of ['A', 'B'] as DeckId[]) {
+        const deck = this.webDecks[id];
+        if (deck) {
+          this.applyDeckOutputGain(deck);
+        }
+      }
     }
   }
 
@@ -632,7 +861,8 @@ class PlaybackBridge {
     this.webSleepEndAtMs = Date.now() + minutes * 60_000;
     this.webSleepTimerId = window.setTimeout(() => {
       this.webSleepEndAtMs = 0;
-      this.webAudioEl?.pause();
+      this.cancelWebCrossfade();
+      this.getActiveWebDeck()?.audio.pause();
       this.emitWebState();
     }, minutes * 60_000);
     this.emitWebState();
@@ -711,13 +941,165 @@ class PlaybackBridge {
     if (navigator.share) {
       await navigator.share({
         title: track.title,
-        text: `${track.title} by ${track.artist} (${track.album})`,
+        text: `${track.title} by ${track.artist}`,
       });
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(`${track.title} — ${track.artist}`);
+      this.errorListeners.forEach((cb) =>
+        cb(`Track info copied to clipboard: ${track.title}`)
+      );
     }
   }
 
+  public async getDisplayPerformanceInfo(): Promise<Record<string, unknown>> {
+    if (this.isNativeAndroid) {
+      try {
+        return await CadenceAudio.getDisplayPerformanceInfo();
+      } catch {
+        return { error: 'unavailable' };
+      }
+    }
+    return {
+      platform: 'web',
+      devicePixelRatio:
+        typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+    };
+  }
+
+  public async computeTrackFingerprints(
+    tracks: Track[]
+  ): Promise<Record<string, string>> {
+    if (tracks.length === 0) return {};
+    if (this.isNativeAndroid) {
+      try {
+        const res = await CadenceAudio.computeAudioFingerprints({
+          tracks: tracks.map((t) => ({
+            id: t.id,
+            uri: t.uri,
+            filePath: t.filePath,
+            sizeBytes: t.sizeBytes,
+          })),
+        });
+        return res.fingerprints ?? {};
+      } catch {
+        return {};
+      }
+    }
+    return getWebTrackFingerprints(tracks.map((t) => t.id));
+  }
+
+  public async writeTrackTags(
+    tracks: Track[],
+    patch: TrackTagPatch,
+    isBatch = false
+  ): Promise<TrackTagEditResult> {
+    if (tracks.length === 0) {
+      return { results: [], succeededCount: 0, failedCount: 0 };
+    }
+    if (this.isNativeAndroid) {
+      const nativePatch: Record<string, unknown> = {
+        artworkMode: patch.artworkMode ?? 'keep',
+      };
+      if (patch.title !== undefined) nativePatch.title = patch.title;
+      if (patch.artist !== undefined) nativePatch.artist = patch.artist;
+      if (patch.album !== undefined) nativePatch.album = patch.album;
+      if (patch.albumArtist !== undefined) nativePatch.albumArtist = patch.albumArtist;
+      if (patch.genre !== undefined) nativePatch.genre = patch.genre;
+      if (patch.year !== undefined) nativePatch.year = patch.year;
+      if (patch.trackNumber !== undefined) nativePatch.trackNumber = patch.trackNumber;
+      if (patch.discNumber !== undefined) nativePatch.discNumber = patch.discNumber;
+      if (patch.artworkMode === 'replace' && patch.artworkBytes) {
+        let bin = '';
+        for (let i = 0; i < patch.artworkBytes.length; i++) {
+          bin += String.fromCharCode(patch.artworkBytes[i]);
+        }
+        nativePatch.artworkBase64 = btoa(bin);
+        nativePatch.artworkMime = patch.artworkMime || 'image/jpeg';
+      }
+      return CadenceAudio.writeTrackTags({
+        tracks: tracks.map((t) => ({
+          id: t.id,
+          uri: t.uri,
+          filePath: t.filePath,
+          formatLabel: t.formatLabel,
+        })),
+        patch: nativePatch,
+        isBatch,
+      });
+    }
+
+    const res = await updateWebTrackTags(
+      tracks.map((t) => t.id),
+      patch,
+      isBatch
+    );
+    const reloaded = await loadStoredWebTracks();
+    this.webTracks = reloaded;
+    return res;
+  }
+
+  public async deleteLocalTracks(
+    tracks: Track[]
+  ): Promise<{ deletedIds: string[]; failedIds: string[]; cancelled?: boolean }> {
+    if (tracks.length === 0) return { deletedIds: [], failedIds: [] };
+    if (this.isNativeAndroid) {
+      return CadenceAudio.deleteLocalTracks({
+        tracks: tracks.map((t) => ({
+          id: t.id,
+          uri: t.uri,
+          filePath: t.filePath,
+        })),
+      });
+    }
+    const res = await deleteWebTracks(tracks.map((t) => t.id));
+    this.webTracks = await loadStoredWebTracks();
+    const deletedSet = new Set(res.deletedIds);
+    this.webQueueIds = this.webQueueIds.filter((id) => !deletedSet.has(id));
+    if (this.webCurrentTrackId && deletedSet.has(this.webCurrentTrackId)) {
+      this.cancelWebCrossfade();
+      const activeAudio = this.getActiveWebDeck()?.audio;
+      if (activeAudio) {
+        activeAudio.pause();
+        activeAudio.src = '';
+      }
+      this.webCurrentTrackId = null;
+      this.emitWebState();
+    }
+    return res;
+  }
+
+  public async exportJsonFile(
+    filename: string,
+    jsonString: string
+  ): Promise<{ saved: boolean; cancelled?: boolean }> {
+    if (this.isNativeAndroid) {
+      const res = await CadenceAudio.exportBackupFile({
+        filename,
+        json: jsonString,
+      });
+      return { saved: Boolean(res.saved), cancelled: Boolean(res.cancelled) };
+    }
+    if (typeof document !== 'undefined') {
+      const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      return { saved: true };
+    }
+    return { saved: false };
+  }
+
   public getWebFrequencyData(target: Uint8Array<ArrayBuffer>): boolean {
-    if (!this.webAnalyser || !this.webAudioEl || this.webAudioEl.paused) {
+    const activeAudio = this.getActiveWebDeck()?.audio;
+    if (!this.webAnalyser || !activeAudio || activeAudio.paused) {
       return false;
     }
     try {
@@ -728,6 +1110,20 @@ class PlaybackBridge {
     }
   }
 
+  private toNativeQueueItem(t: Track): NativeQueueItem {
+    return {
+      id: t.id,
+      uri: t.uri,
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      artworkPath: t.artworkPath || '',
+      artworkUrl: t.artworkUrl || '',
+      formatLabel: t.formatLabel || '',
+      ...(t.replayGain ? { replayGain: t.replayGain } : {}),
+    };
+  }
+
   private mergeTrackCatalog(existing: Track[], incoming: Track[]): Track[] {
     const map = new Map<string, Track>();
     for (const t of existing) map.set(t.id, t);
@@ -735,104 +1131,178 @@ class PlaybackBridge {
     return Array.from(map.values());
   }
 
-  private ensureWebAudioElement(): HTMLAudioElement {
-    if (!this.webAudioEl) {
-      const audio = new Audio();
-      audio.preload = 'metadata';
-      audio.addEventListener('timeupdate', () => {
-        if (
-          this.webCrossfadeSec > 0 &&
-          !this.webCrossfadingOut &&
-          !audio.paused &&
-          Number.isFinite(audio.duration) &&
-          audio.duration > this.webCrossfadeSec + 1 &&
-          audio.duration - audio.currentTime <= this.webCrossfadeSec &&
-          this.webGainNode &&
-          this.webAudioCtx
-        ) {
-          this.webCrossfadingOut = true;
-          const now = this.webAudioCtx.currentTime;
-          this.webGainNode.gain.cancelScheduledValues(now);
-          this.webGainNode.gain.setValueAtTime(
-            this.webGainNode.gain.value,
-            now
-          );
-          this.webGainNode.gain.linearRampToValueAtTime(
-            0.02,
-            now + Math.max(0.25, audio.duration - audio.currentTime)
-          );
-        }
-        this.emitWebState();
-      });
-      audio.addEventListener('play', () => this.emitWebState());
-      audio.addEventListener('pause', () => this.emitWebState());
-      audio.addEventListener('ended', () => {
-        void this.skipToNext();
-      });
-      audio.addEventListener('error', () => {
-        this.errorListeners.forEach((cb) =>
-          cb('Unable to decode this audio file in the browser.')
-        );
-      });
-      this.webAudioEl = audio;
+  private getActiveWebDeck(): WebDeck | null {
+    return this.webDecks[this.activeDeckId];
+  }
+
+  private getOtherDeckId(id: DeckId): DeckId {
+    return id === 'A' ? 'B' : 'A';
+  }
+
+  private resolveTrackReplayGainLinear(track: Track | null | undefined): number {
+    return computeReplayGainAdjustment(track, this.replayGainSettings).linearMultiplier;
+  }
+
+  private recomputeActiveWebReplayGain(): void {
+    const activeDeck = this.getActiveWebDeck();
+    if (!activeDeck) return;
+    const curTrack = this.webTracks.find((t) => t.id === this.webCurrentTrackId);
+    activeDeck.rgLinear = this.resolveTrackReplayGainLinear(curTrack);
+    this.applyDeckOutputGain(activeDeck);
+  }
+
+  private applyDeckOutputGain(deck: WebDeck): void {
+    const linear = Math.max(0, Math.min(2.5, deck.rgLinear * deck.fadeScalar));
+    if (deck.deckGainNode && this.webAudioCtx) {
+      deck.audio.volume = 1;
+      deck.deckGainNode.gain.setTargetAtTime(
+        linear,
+        this.webAudioCtx.currentTime,
+        0.015
+      );
+    } else {
+      const vol = this.webMuted ? 0 : this.webTargetVolume;
+      deck.audio.volume = Math.max(0, Math.min(1, vol * Math.min(1, linear)));
     }
-    return this.webAudioEl;
+  }
+
+  private ensureWebDeck(deckId: DeckId): WebDeck {
+    const existing = this.webDecks[deckId];
+    if (existing) return existing;
+
+    const audio = new Audio();
+    audio.preload = 'metadata';
+
+    const deck: WebDeck = {
+      id: deckId,
+      audio,
+      sourceNode: null,
+      deckGainNode: null,
+      rgLinear: 1,
+      fadeScalar: 1,
+    };
+
+    audio.addEventListener('timeupdate', () => {
+      if (this.activeDeckId !== deckId) return;
+      this.maybeTriggerWebCrossfade(deck);
+      this.emitWebState();
+    });
+    audio.addEventListener('loadedmetadata', () => {
+      if (this.activeDeckId !== deckId) return;
+      this.emitWebState();
+    });
+    audio.addEventListener('play', () => {
+      if (this.activeDeckId !== deckId) return;
+      this.emitWebState();
+    });
+    audio.addEventListener('pause', () => {
+      if (this.activeDeckId !== deckId) return;
+      this.emitWebState();
+    });
+    audio.addEventListener('ended', () => {
+      if (this.activeDeckId !== deckId) return;
+      if (this.webRepeat === 'one') {
+        audio.currentTime = 0;
+        void audio.play().catch(() => {});
+        return;
+      }
+      void this.skipToNext();
+    });
+    audio.addEventListener('error', () => {
+      if (this.activeDeckId !== deckId) return;
+      this.emitWebState();
+      if (audio.src) {
+        this.errorListeners.forEach((cb) =>
+          cb('Unable to play local audio file in browser.')
+        );
+      }
+    });
+
+    this.webDecks[deckId] = deck;
+    if (this.webAudioCtx) {
+      this.attachDeckToAudioGraph(deck);
+    }
+    return deck;
   }
 
   private ensureWebAudioGraph(): void {
-    if (this.webAudioCtx || !this.webAudioEl || typeof window === 'undefined') {
+    if (typeof window === 'undefined') return;
+    if (!this.webAudioCtx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+
+      try {
+        const ctx = new AudioCtx();
+        const eqNodes = WEB_EQ_FREQS.map((freq, idx) => {
+          const filter = ctx.createBiquadFilter();
+          filter.type =
+            idx === 0
+              ? 'lowshelf'
+              : idx === WEB_EQ_FREQS.length - 1
+              ? 'highshelf'
+              : 'peaking';
+          filter.frequency.value = freq;
+          filter.Q.value = 1.1;
+          return filter;
+        });
+
+        const bassNode = ctx.createBiquadFilter();
+        bassNode.type = 'lowshelf';
+        bassNode.frequency.value = 90;
+
+        const masterGain = ctx.createGain();
+        masterGain.gain.value = this.webMuted ? 0 : this.webTargetVolume;
+
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+
+        let prev: AudioNode = eqNodes[0];
+        for (let i = 1; i < eqNodes.length; i++) {
+          prev.connect(eqNodes[i]);
+          prev = eqNodes[i];
+        }
+        prev.connect(bassNode);
+        bassNode.connect(masterGain);
+        masterGain.connect(analyser);
+        analyser.connect(ctx.destination);
+
+        this.webAudioCtx = ctx;
+        this.webEqNodes = eqNodes;
+        this.webBassNode = bassNode;
+        this.webMasterGainNode = masterGain;
+        this.webAnalyser = analyser;
+        this.applyWebEq();
+      } catch {
+        return;
+      }
+    }
+
+    for (const id of ['A', 'B'] as DeckId[]) {
+      const d = this.webDecks[id];
+      if (d) {
+        this.attachDeckToAudioGraph(d);
+      }
+    }
+  }
+
+  private attachDeckToAudioGraph(deck: WebDeck): void {
+    if (!this.webAudioCtx || this.webEqNodes.length === 0 || deck.sourceNode) {
       return;
     }
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-
     try {
-      const ctx = new AudioCtx();
-      const source = ctx.createMediaElementSource(this.webAudioEl);
-
-      const eqNodes = WEB_EQ_FREQS.map((freq, idx) => {
-        const filter = ctx.createBiquadFilter();
-        filter.type =
-          idx === 0
-            ? 'lowshelf'
-            : idx === WEB_EQ_FREQS.length - 1
-            ? 'highshelf'
-            : 'peaking';
-        filter.frequency.value = freq;
-        filter.Q.value = 1.1;
-        return filter;
-      });
-
-      const bassNode = ctx.createBiquadFilter();
-      bassNode.type = 'lowshelf';
-      bassNode.frequency.value = 90;
-
-      const gainNode = ctx.createGain();
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 128;
-
-      let prev: AudioNode = source;
-      for (const node of eqNodes) {
-        prev.connect(node);
-        prev = node;
-      }
-      prev.connect(bassNode);
-      bassNode.connect(gainNode);
-      gainNode.connect(analyser);
-      analyser.connect(ctx.destination);
-
-      this.webAudioCtx = ctx;
-      this.webSourceNode = source;
-      this.webEqNodes = eqNodes;
-      this.webBassNode = bassNode;
-      this.webGainNode = gainNode;
-      this.webAnalyser = analyser;
-      this.applyWebEq();
+      const src = this.webAudioCtx.createMediaElementSource(deck.audio);
+      const gain = this.webAudioCtx.createGain();
+      gain.gain.value = Math.max(0, Math.min(2.5, deck.rgLinear * deck.fadeScalar));
+      src.connect(gain);
+      gain.connect(this.webEqNodes[0]);
+      deck.sourceNode = src;
+      deck.deckGainNode = gain;
+      deck.audio.volume = 1;
     } catch {
-      // Fallback: HTMLAudioElement plays directly without Web Audio graph
+      // Fallback: leave HTMLAudioElement playing directly
     }
   }
 
@@ -852,34 +1322,188 @@ class PlaybackBridge {
     }
   }
 
-  private async playWebTrack(track: Track, autoPlay: boolean): Promise<void> {
-    const audio = this.ensureWebAudioElement();
+  private resolveNextWebTrack(currentId: string | null): Track | null {
+    const maxHops = Math.max(1, this.webQueueIds.length);
+    let probeCurrentId = currentId;
+    for (let hop = 0; hop < maxHops; hop++) {
+      const nextId = getNextTrackId({
+        queueIds: this.webQueueIds,
+        currentTrackId: probeCurrentId,
+        repeatMode: this.webRepeat,
+        shuffle: this.webShuffle,
+      });
+      if (!nextId) return null;
+      const nextTrack = this.webTracks.find((t) => t.id === nextId);
+      if (nextTrack) return nextTrack;
+      probeCurrentId = nextId;
+    }
+    return null;
+  }
+
+  private maybeTriggerWebCrossfade(activeDeck: WebDeck): void {
+    if (!this.webCrossfadeEnabled || this.webCrossfadeAnim) return;
+    if (activeDeck.audio.paused) return;
+    if (!Number.isFinite(activeDeck.audio.duration) || activeDeck.audio.duration <= 4) {
+      return;
+    }
+    const nextTrack = this.resolveNextWebTrack(this.webCurrentTrackId);
+    if (!nextTrack || !nextTrack.uri) return;
+
+    const isSameTrackRepeat =
+      this.webRepeat === 'one' ||
+      (nextTrack.id === this.webCurrentTrackId && this.webQueueIds.length <= 1);
+    const effectiveCrossfadeSec = resolveEffectiveCrossfadeSec({
+      enabled: this.webCrossfadeEnabled,
+      durationSec: this.webCrossfadeDurationSec,
+      gaplessPlayback: this.webGaplessPlayback,
+      outgoingDurationSec: activeDeck.audio.duration,
+      incomingDurationSec: nextTrack.durationSec,
+      isSameTrackRepeat,
+    });
+    if (effectiveCrossfadeSec <= 0) return;
+
+    const remainingSec = activeDeck.audio.duration - activeDeck.audio.currentTime;
+    if (remainingSec <= effectiveCrossfadeSec && remainingSec > 0.08) {
+      this.startWebCrossfade(activeDeck, nextTrack, remainingSec);
+    }
+  }
+
+  private startWebCrossfade(
+    outgoingDeck: WebDeck,
+    incomingTrack: Track,
+    remainingSec: number
+  ): void {
+    this.ensureWebDeck('A');
+    this.ensureWebDeck('B');
+    this.ensureWebAudioGraph();
+
+    const incomingDeckId = this.getOtherDeckId(outgoingDeck.id);
+    const incomingDeck = this.ensureWebDeck(incomingDeckId);
+
+    this.activeDeckId = incomingDeckId;
+    this.webCurrentTrackId = incomingTrack.id;
+
+    incomingDeck.rgLinear = this.resolveTrackReplayGainLinear(incomingTrack);
+    incomingDeck.fadeScalar = 0;
+    incomingDeck.audio.src = incomingTrack.uri;
+    incomingDeck.audio.currentTime = 0;
+    incomingDeck.audio.playbackRate = this.webSpeed;
+    this.applyDeckOutputGain(incomingDeck);
+    this.applyDeckOutputGain(outgoingDeck);
+    this.updateWebMediaSession(incomingTrack);
+
+    void incomingDeck.audio.play().catch(() => {});
+
+    const durationMs = Math.max(300, Math.round(remainingSec * 1000));
+    const startedAtMs = performance.now();
+
+    const step = () => {
+      if (!this.webCrossfadeAnim) return;
+      const elapsed = performance.now() - startedAtMs;
+      const progress01 = Math.max(0, Math.min(1, elapsed / durationMs));
+      const { outgoingGain, incomingGain } = computeCrossfadeGains(
+        progress01,
+        this.webCrossfadeCurve
+      );
+      outgoingDeck.fadeScalar = outgoingGain;
+      incomingDeck.fadeScalar = incomingGain;
+      this.applyDeckOutputGain(outgoingDeck);
+      this.applyDeckOutputGain(incomingDeck);
+
+      if (progress01 >= 1) {
+        outgoingDeck.audio.pause();
+        outgoingDeck.audio.src = '';
+        outgoingDeck.fadeScalar = 1;
+        incomingDeck.fadeScalar = 1;
+        this.applyDeckOutputGain(incomingDeck);
+        this.webCrossfadeAnim = null;
+        this.emitWebState();
+        return;
+      }
+
+      if (this.webCrossfadeAnim) {
+        this.webCrossfadeAnim.rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    this.webCrossfadeAnim = {
+      rafId: window.requestAnimationFrame(step),
+      outgoingDeckId: outgoingDeck.id,
+      incomingDeckId,
+      startedAtMs,
+      durationMs,
+    };
+    this.emitWebState();
+  }
+
+  private cancelWebCrossfade(): void {
+    const anim = this.webCrossfadeAnim;
+    if (!anim) return;
+    if (anim.rafId !== null) {
+      window.cancelAnimationFrame(anim.rafId);
+    }
+    this.webCrossfadeAnim = null;
+
+    const outgoing = this.webDecks[anim.outgoingDeckId];
+    if (outgoing) {
+      outgoing.audio.pause();
+      outgoing.audio.src = '';
+      outgoing.fadeScalar = 1;
+      this.applyDeckOutputGain(outgoing);
+    }
+
+    const active = this.getActiveWebDeck();
+    if (active) {
+      active.fadeScalar = 1;
+      this.applyDeckOutputGain(active);
+    }
+  }
+
+  private async playWebTrack(
+    track: Track,
+    autoPlay: boolean,
+    startPositionSec = 0
+  ): Promise<void> {
+    if (!track.uri) {
+      this.errorListeners.forEach((cb) =>
+        cb(`No audio source available for "${track.title}".`)
+      );
+      return;
+    }
+
+    this.cancelWebCrossfade();
+    const deck = this.ensureWebDeck(this.activeDeckId);
     this.ensureWebAudioGraph();
     this.webCurrentTrackId = track.id;
-    this.webCrossfadingOut = false;
-    audio.src = track.uri;
-    audio.playbackRate = this.webSpeed;
+
+    deck.rgLinear = this.resolveTrackReplayGainLinear(track);
+    deck.fadeScalar = 1;
+    deck.audio.src = track.uri;
+    deck.audio.playbackRate = this.webSpeed;
+    this.applyDeckOutputGain(deck);
     this.updateWebMediaSession(track);
+
+    const safeStart = Math.max(0, startPositionSec);
+    if (safeStart > 0) {
+      const applySeek = () => {
+        if (Number.isFinite(deck.audio.duration) && safeStart < deck.audio.duration) {
+          deck.audio.currentTime = safeStart;
+        }
+        deck.audio.removeEventListener('loadedmetadata', applySeek);
+        this.emitWebState();
+      };
+      if (deck.audio.readyState >= 1) {
+        applySeek();
+      } else {
+        deck.audio.addEventListener('loadedmetadata', applySeek);
+      }
+    }
 
     if (autoPlay) {
       if (this.webAudioCtx?.state === 'suspended') {
         await this.webAudioCtx.resume().catch(() => {});
       }
-      const targetVol = this.webMuted ? 0 : this.webTargetVolume;
-      if (this.webGainNode && this.webAudioCtx) {
-        const now = this.webAudioCtx.currentTime;
-        this.webGainNode.gain.cancelScheduledValues(now);
-        if (this.webCrossfadeSec > 0 && targetVol > 0) {
-          this.webGainNode.gain.setValueAtTime(0.02, now);
-          this.webGainNode.gain.linearRampToValueAtTime(
-            targetVol,
-            now + Math.min(2.5, this.webCrossfadeSec)
-          );
-        } else {
-          this.webGainNode.gain.setValueAtTime(targetVol, now);
-        }
-      }
-      await audio.play().catch((err) => {
+      await deck.audio.play().catch((err) => {
         this.errorListeners.forEach((cb) =>
           cb(err instanceof Error ? err.message : 'Unable to start playback.')
         );
@@ -916,7 +1540,7 @@ class PlaybackBridge {
   }
 
   private emitWebState(): void {
-    const audio = this.webAudioEl;
+    const audio = this.getActiveWebDeck()?.audio ?? null;
     const track = this.webTracks.find((t) => t.id === this.webCurrentTrackId);
     const snap: PlaybackSnapshot = {
       isPlaying: Boolean(audio && !audio.paused && !audio.ended),
@@ -928,13 +1552,13 @@ class PlaybackBridge {
       durationSec:
         audio && Number.isFinite(audio.duration) && audio.duration > 0
           ? Math.floor(audio.duration)
-          : track?.durationSec ?? 0,
+          : track?.durationSec || 0,
       shuffle: this.webShuffle,
       repeatMode: this.webRepeat,
       playbackSpeed: this.webSpeed,
       sleepTimerEndAtMs: this.webSleepEndAtMs,
     };
-    this.stateListeners.forEach((cb) => cb(snap));
+    this.publishSnapshot(snap);
   }
 }
 

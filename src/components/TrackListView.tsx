@@ -1,7 +1,17 @@
-import { memo, useMemo, useState } from 'react';
 import {
-  ArrowDownUp,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
   CheckSquare,
+  ChevronDown,
   FileText,
   Heart,
   ImagePlus,
@@ -11,21 +21,38 @@ import {
   MoreVertical,
   Pause,
   Play,
+  ScanSearch,
   Share2,
+  SlidersHorizontal,
   Square,
+  Tag,
 } from 'lucide-react';
 import type {
+  LibraryFilterState,
   Playlist,
   SortDirection,
   SortField,
   Track,
+  ViewTab,
 } from '../types/music';
-import { formatTimecode } from '../utils/musicLogic';
-import { CoverArt } from './CoverArt';
+import type { LibraryFilterFacets } from '../utils/libraryFilters';
+import { computeVirtualWindow, formatTimecode } from '../utils/musicLogic';
+import { CoverArt, PlayingEqBars } from './CoverArt';
+import { LibraryFilterBar } from './LibraryFilterBar';
+import { LibraryTabs } from './LibraryTabs';
 
 interface TrackListViewProps {
   title: string;
   subtitle?: string;
+  activeView?: ViewTab;
+  libraryCounts?: {
+    tracks?: number;
+    albums?: number;
+    artists?: number;
+    folders?: number;
+    favorites?: number;
+  };
+  onSelectView?: (view: ViewTab) => void;
   tracks: Track[];
   currentTrackId: string | null;
   isPlaying: boolean;
@@ -33,6 +60,7 @@ interface TrackListViewProps {
   playlists: Playlist[];
   sortField: SortField;
   sortDirection: SortDirection;
+  scrollContainerRef?: RefObject<HTMLElement | null>;
   onChangeSort: (field: SortField) => void;
   onPlayTrack: (trackId: string, queueSourceIds: string[]) => void;
   onTogglePlayPause: () => void;
@@ -48,14 +76,26 @@ interface TrackListViewProps {
   onShareTrack: (track: Track) => void;
   onSelectCustomCover: (track: Track) => void;
   onAssociateLyricsFile: (track: Track) => void;
+  onEditTrackTags?: (track: Track) => void;
+  onBatchEditTags?: (tracks: Track[]) => void;
+  onOpenDuplicateFinder?: () => void;
+  filterState?: LibraryFilterState;
+  filterFacets?: LibraryFilterFacets;
+  activeFilterCount?: number;
+  totalUnfilteredCount?: number;
+  onChangeFilters?: (next: LibraryFilterState) => void;
+  onClearFilters?: () => void;
   emptyMessage?: string;
 }
 
-const PAGE_SIZE = 60;
+const TRACK_ROW_HEIGHT_PX = 62;
+const VIRTUALIZE_THRESHOLD = 45;
+const VIRTUAL_OVERSCAN = 8;
 
 interface TrackRowProps {
   track: Track;
   index: number;
+  openUpward: boolean;
   isCurrent: boolean;
   isPlaying: boolean;
   isFavorite: boolean;
@@ -77,11 +117,13 @@ interface TrackRowProps {
   onShare: (track: Track) => void;
   onSelectCustomCover: (track: Track) => void;
   onAssociateLyricsFile: (track: Track) => void;
+  onEditTags?: (track: Track) => void;
 }
 
 const TrackRow = memo(function TrackRow({
   track,
   index,
+  openUpward,
   isCurrent,
   isPlaying,
   isFavorite,
@@ -103,16 +145,24 @@ const TrackRow = memo(function TrackRow({
   onShare,
   onSelectCustomCover,
   onAssociateLyricsFile,
+  onEditTags,
 }: TrackRowProps) {
   return (
     <li
-      className={`relative group grid grid-cols-[44px_1fr_auto] md:grid-cols-[44px_1fr_170px_86px_64px_92px] items-center gap-3 px-2 sm:px-3 py-2.5 transition-colors ${
+      data-testid="track-row"
+      className={`relative group h-[62px] grid grid-cols-[40px_1fr_auto] md:grid-cols-[40px_1fr_200px_76px_64px_88px] items-center gap-3 px-2 sm:px-3 rounded-xl transition-colors ${
         isCurrent
-          ? 'bg-zinc-100 dark:bg-[#19191F]'
-          : 'hover:bg-zinc-100/60 dark:hover:bg-white/[0.03]'
+          ? 'bg-[rgba(var(--accent-rgb),0.08)] dark:bg-[rgba(var(--accent-rgb),0.12)]'
+          : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
       }`}
     >
-      {/* Index / Play / Multi-select Checkbox */}
+      {/* Subtle hairline divider inside full-bleed editorial row */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-3 bottom-0 h-px bg-black/[0.04] dark:bg-white/[0.04] group-hover:opacity-0 transition-opacity"
+      />
+
+      {/* Index / Playing EQ / Play / Multi-select Checkbox */}
       <div className="flex items-center justify-center">
         {multiSelectMode ? (
           <button
@@ -122,10 +172,10 @@ const TrackRow = memo(function TrackRow({
               isSelected ? `Deselect '${track.title}'` : `Select '${track.title}'`
             }
             aria-pressed={isSelected}
-            className="w-10 h-10 rounded-lg flex items-center justify-center text-zinc-600 dark:text-[#9C9CA6] hover:text-[#E85D3F]"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[var(--accent-ink)]"
           >
             {isSelected ? (
-              <CheckSquare className="w-4 h-4 text-[#E85D3F]" />
+              <CheckSquare className="w-4 h-4 text-[var(--accent-ink)]" />
             ) : (
               <Square className="w-4 h-4" />
             )}
@@ -139,16 +189,19 @@ const TrackRow = memo(function TrackRow({
                 ? `Pause '${track.title}'`
                 : `Play '${track.title}'`
             }
-            className="w-10 h-10 rounded-lg flex items-center justify-center font-mono text-xs tabular-nums text-zinc-500 dark:text-[#8C8C96] hover:text-zinc-900 dark:hover:text-[#F4F4F6]"
+            className="w-9 h-9 rounded-lg flex items-center justify-center font-mono text-xs tabular-nums text-[#8A8A94] dark:text-[#6C6C78] hover:text-[#111114] dark:hover:text-[#F4F4F7]"
           >
             {isCurrent && isPlaying ? (
-              <Pause className="w-4 h-4 text-[#E85D3F] fill-current" />
+              <>
+                <PlayingEqBars className="group-hover:hidden" />
+                <Pause className="w-4 h-4 text-[var(--accent-ink)] hidden group-hover:block fill-current" />
+              </>
             ) : (
               <>
                 <span
                   className={
                     isCurrent
-                      ? 'text-[#E85D3F] font-semibold group-hover:hidden'
+                      ? 'text-[var(--accent-ink)] font-semibold group-hover:hidden'
                       : 'group-hover:hidden'
                   }
                 >
@@ -161,27 +214,49 @@ const TrackRow = memo(function TrackRow({
         )}
       </div>
 
-      {/* Artwork + Title + Artist */}
-      <div className="flex items-center gap-3 min-w-0">
-        <CoverArt
-          src={track.artworkUrl}
-          alt={`${track.album} artwork`}
-          size="sm"
-          className="w-10 h-10 rounded-md shrink-0"
-        />
+      {/* Artwork (with quick play overlay) + Title + Artist */}
+      <div className="flex items-center gap-3.5 min-w-0">
+        <button
+          type="button"
+          onClick={() =>
+            multiSelectMode ? onToggleSelect(track.id) : onPlayOrPause(track.id)
+          }
+          aria-label={`Play or pause ${track.title}`}
+          className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 shadow-xs"
+        >
+          <CoverArt
+            src={track.artworkUrl}
+            thumbnailSrc={track.thumbnailUrl}
+            alt={`${track.album} artwork`}
+            size="sm"
+            className="w-full h-full"
+          />
+          {!multiSelectMode && (
+            <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+              {isCurrent && isPlaying ? (
+                <Pause className="w-3.5 h-3.5 text-white fill-current" />
+              ) : (
+                <Play className="w-3.5 h-3.5 text-white fill-current ml-0.5" />
+              )}
+            </span>
+          )}
+        </button>
+
         <div className="min-w-0">
           <button
             type="button"
             onClick={() =>
               multiSelectMode ? onToggleSelect(track.id) : onPlayOrPause(track.id)
             }
-            className={`text-sm font-medium truncate block text-left w-full hover:underline ${
-              isCurrent ? 'text-[#E85D3F]' : 'text-zinc-900 dark:text-[#F4F4F6]'
+            className={`text-sm font-semibold truncate block text-left w-full ${
+              isCurrent
+                ? 'text-[var(--accent-ink)]'
+                : 'text-[#111114] dark:text-[#F4F4F7]'
             }`}
           >
             {track.title}
           </button>
-          <p className="text-xs text-zinc-500 dark:text-[#8C8C96] truncate">
+          <p className="text-xs text-[#5C5C66] dark:text-[#9A9AA6] truncate mt-0.5">
             {track.artist}
             <span className="md:hidden"> · {track.formatLabel}</span>
           </p>
@@ -192,23 +267,23 @@ const TrackRow = memo(function TrackRow({
       <button
         type="button"
         onClick={() => onOpenAlbum(track.albumId)}
-        className="hidden md:block text-left text-xs text-zinc-600 dark:text-[#9C9CA6] hover:text-zinc-900 dark:hover:text-[#F4F4F6] truncate"
+        className="hidden md:block text-left text-xs text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] hover:underline truncate"
       >
         {track.album}
       </button>
 
       {/* Format */}
-      <span className="hidden md:block text-right font-mono text-[11px] text-zinc-500 dark:text-[#7C7C87] truncate">
+      <span className="hidden md:block text-right font-mono text-[11px] text-[#8A8A94] dark:text-[#6C6C78] truncate">
         {track.formatLabel}
       </span>
 
       {/* Duration */}
-      <span className="hidden md:block text-right font-mono text-xs tabular-nums text-zinc-600 dark:text-[#8C8C96]">
-        {formatTimecode(track.durationSec)}
+      <span className="hidden md:block text-right font-mono text-xs tabular-nums text-[#5C5C66] dark:text-[#9A9AA6]">
+        {track.durationSec > 0 ? formatTimecode(track.durationSec) : '—'}
       </span>
 
       {/* Actions */}
-      <div className="flex items-center justify-end gap-1">
+      <div className="flex items-center justify-end gap-0.5">
         <button
           type="button"
           onClick={() => onToggleFavorite(track.id)}
@@ -218,11 +293,15 @@ const TrackRow = memo(function TrackRow({
               : `Add '${track.title}' to favorites`
           }
           aria-pressed={isFavorite}
-          className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-zinc-500 dark:text-[#8C8C96] hover:text-zinc-900 dark:hover:text-[#F4F4F6] hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] transition-colors"
+          className={`min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center transition-colors ${
+            isFavorite
+              ? 'text-[var(--accent-ink)]'
+              : 'text-[#5C5C66] dark:text-[#9A9AA6] md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#111114] dark:hover:text-[#F4F4F7]'
+          } hover:bg-black/[0.05] dark:hover:bg-white/[0.06]`}
         >
           <Heart
             className={`w-4 h-4 ${
-              isFavorite ? 'fill-[#E85D3F] text-[#E85D3F]' : ''
+              isFavorite ? 'fill-[var(--accent-ink)] text-[var(--accent-ink)]' : ''
             }`}
             strokeWidth={1.75}
           />
@@ -230,10 +309,11 @@ const TrackRow = memo(function TrackRow({
 
         <button
           type="button"
+          data-track-menu-trigger="true"
           onClick={() => onToggleMenu(track.id)}
           aria-label={`More options for '${track.title}'`}
           aria-expanded={menuOpen}
-          className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-zinc-500 dark:text-[#8C8C96] hover:text-zinc-900 dark:hover:text-[#F4F4F6] hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] transition-colors"
+          className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors"
         >
           <MoreVertical className="w-4 h-4" strokeWidth={1.75} />
         </button>
@@ -243,8 +323,11 @@ const TrackRow = memo(function TrackRow({
       {menuOpen && (
         <div
           role="menu"
+          data-track-menu="true"
           aria-label={`Actions for ${track.title}`}
-          className="absolute right-3 top-12 z-30 w-56 rounded-xl bg-white dark:bg-[#19191F] border border-zinc-200 dark:border-white/[0.12] shadow-xl py-1.5 text-xs"
+          className={`absolute right-3 ${
+            openUpward ? 'bottom-12' : 'top-12'
+          } z-40 w-56 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5 text-xs`}
         >
           <button
             type="button"
@@ -253,9 +336,9 @@ const TrackRow = memo(function TrackRow({
               onPlayNext(track.id);
               onCloseMenu();
             }}
-            className="w-full px-3.5 py-2.5 text-left text-zinc-800 dark:text-[#F4F4F6] hover:bg-zinc-100 dark:hover:bg-white/[0.06] flex items-center gap-2.5"
+            className="w-full px-3.5 py-2.5 text-left text-[#111114] dark:text-[#F4F4F7] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5"
           >
-            <ListEnd className="w-3.5 h-3.5 text-[#E85D3F]" />
+            <ListEnd className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>Play Next</span>
           </button>
 
@@ -266,15 +349,15 @@ const TrackRow = memo(function TrackRow({
               onAddToQueue(track.id);
               onCloseMenu();
             }}
-            className="w-full px-3.5 py-2.5 text-left text-zinc-800 dark:text-[#F4F4F6] hover:bg-zinc-100 dark:hover:bg-white/[0.06] flex items-center gap-2.5"
+            className="w-full px-3.5 py-2.5 text-left text-[#111114] dark:text-[#F4F4F7] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5"
           >
             <ListPlus className="w-3.5 h-3.5" />
             <span>Add to Queue</span>
           </button>
 
           {playlists.length > 0 && (
-            <div className="border-y border-zinc-200 dark:border-white/[0.07] my-1 py-1">
-              <p className="px-3.5 py-1 text-[11px] font-medium text-zinc-500 dark:text-[#7C7C87]">
+            <div className="border-y border-black/[0.06] dark:border-white/[0.07] my-1 py-1">
+              <p className="px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8A8A94] dark:text-[#6C6C78]">
                 Add to Playlist
               </p>
               {playlists.slice(0, 4).map((pl) => (
@@ -286,7 +369,7 @@ const TrackRow = memo(function TrackRow({
                     onAddToPlaylist(pl.id, track.id);
                     onCloseMenu();
                   }}
-                  className="w-full px-3.5 py-2 text-left text-zinc-700 dark:text-[#C4C4CC] hover:bg-zinc-100 dark:hover:bg-white/[0.06] truncate"
+                  className="w-full px-3.5 py-2 text-left text-[#5C5C66] dark:text-[#C4C4CC] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] truncate"
                 >
                   {pl.name}
                 </button>
@@ -301,7 +384,7 @@ const TrackRow = memo(function TrackRow({
               onOpenAlbum(track.albumId);
               onCloseMenu();
             }}
-            className="w-full px-3.5 py-2.5 text-left text-zinc-700 dark:text-[#C4C4CC] hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+            className="w-full px-3.5 py-2.5 text-left text-[#5C5C66] dark:text-[#C4C4CC] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
           >
             Go to Album
           </button>
@@ -313,7 +396,7 @@ const TrackRow = memo(function TrackRow({
               onOpenArtist(track.artist);
               onCloseMenu();
             }}
-            className="w-full px-3.5 py-2.5 text-left text-zinc-700 dark:text-[#C4C4CC] hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+            className="w-full px-3.5 py-2.5 text-left text-[#5C5C66] dark:text-[#C4C4CC] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
           >
             Go to Artist
           </button>
@@ -325,7 +408,7 @@ const TrackRow = memo(function TrackRow({
               onSelectCustomCover(track);
               onCloseMenu();
             }}
-            className="w-full px-3.5 py-2.5 text-left text-zinc-700 dark:text-[#C4C4CC] hover:bg-zinc-100 dark:hover:bg-white/[0.06] flex items-center gap-2.5"
+            className="w-full px-3.5 py-2.5 text-left text-[#5C5C66] dark:text-[#C4C4CC] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5"
           >
             <ImagePlus className="w-3.5 h-3.5" />
             <span>Set Custom Cover</span>
@@ -338,11 +421,26 @@ const TrackRow = memo(function TrackRow({
               onAssociateLyricsFile(track);
               onCloseMenu();
             }}
-            className="w-full px-3.5 py-2.5 text-left text-zinc-700 dark:text-[#C4C4CC] hover:bg-zinc-100 dark:hover:bg-white/[0.06] flex items-center gap-2.5"
+            className="w-full px-3.5 py-2.5 text-left text-[#5C5C66] dark:text-[#C4C4CC] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5"
           >
             <FileText className="w-3.5 h-3.5" />
             <span>Load Lyrics (.lrc)</span>
           </button>
+
+          {onEditTags && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onEditTags(track);
+                onCloseMenu();
+              }}
+              className="w-full px-3.5 py-2.5 text-left text-[#5C5C66] dark:text-[#C4C4CC] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5"
+            >
+              <Tag className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>Edit Tags</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -351,7 +449,7 @@ const TrackRow = memo(function TrackRow({
               onShowDetails(track);
               onCloseMenu();
             }}
-            className="w-full px-3.5 py-2.5 text-left text-zinc-700 dark:text-[#C4C4CC] hover:bg-zinc-100 dark:hover:bg-white/[0.06] flex items-center gap-2.5"
+            className="w-full px-3.5 py-2.5 text-left text-[#5C5C66] dark:text-[#C4C4CC] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5"
           >
             <Info className="w-3.5 h-3.5" />
             <span>Track Details</span>
@@ -364,7 +462,7 @@ const TrackRow = memo(function TrackRow({
               onShare(track);
               onCloseMenu();
             }}
-            className="w-full px-3.5 py-2.5 text-left text-zinc-700 dark:text-[#C4C4CC] hover:bg-zinc-100 dark:hover:bg-white/[0.06] flex items-center gap-2.5"
+            className="w-full px-3.5 py-2.5 text-left text-[#5C5C66] dark:text-[#C4C4CC] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5"
           >
             <Share2 className="w-3.5 h-3.5" />
             <span>Share Audio File</span>
@@ -375,9 +473,12 @@ const TrackRow = memo(function TrackRow({
   );
 });
 
-export function TrackListView({
+export const TrackListView = memo(function TrackListView({
   title,
   subtitle,
+  activeView,
+  libraryCounts,
+  onSelectView,
   tracks,
   currentTrackId,
   isPlaying,
@@ -385,6 +486,7 @@ export function TrackListView({
   playlists,
   sortField,
   sortDirection,
+  scrollContainerRef,
   onChangeSort,
   onPlayTrack,
   onTogglePlayPause,
@@ -400,38 +502,183 @@ export function TrackListView({
   onShareTrack,
   onSelectCustomCover,
   onAssociateLyricsFile,
+  onEditTrackTags,
+  onBatchEditTags,
+  onOpenDuplicateFinder,
+  filterState,
+  filterFacets,
+  activeFilterCount = 0,
+  totalUnfilteredCount,
+  onChangeFilters,
+  onClearFilters,
   emptyMessage = 'No tracks found.',
 }: TrackListViewProps) {
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [openMenuTrackId, setOpenMenuTrackId] = useState<string | null>(null);
-  const [targetPlaylistId, setTargetPlaylistId] = useState<string>(
-    playlists[0]?.id ?? ''
+  const [playlistPickerOpen, setPlaylistPickerOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const hasFiltersSupport = Boolean(
+    filterState && filterFacets && onChangeFilters && onClearFilters
   );
 
-  const visibleTracks = useMemo(
-    () => tracks.slice(0, visibleCount),
-    [tracks, visibleCount]
-  );
+  useEffect(() => {
+    if (filterState?.folderPath) {
+      setFiltersOpen(true);
+    }
+  }, [filterState?.folderPath]);
+
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const listOffsetTopRef = useRef(0);
+  const [scrollViewport, setScrollViewport] = useState<{
+    scrollTop: number;
+    viewportHeight: number;
+  }>({
+    scrollTop: 0,
+    viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 900,
+  });
+
+  useEffect(() => {
+    if (!openMenuTrackId) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest('[data-track-menu="true"]') ||
+        target?.closest('[data-track-menu-trigger="true"]')
+      ) {
+        return;
+      }
+      setOpenMenuTrackId(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setOpenMenuTrackId(null);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+    };
+  }, [openMenuTrackId]);
 
   const allTrackIds = useMemo(() => tracks.map((t) => t.id), [tracks]);
   const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
-  const handleToggleSelect = (id: string) => {
+  const allTrackIdsRef = useRef(allTrackIds);
+  allTrackIdsRef.current = allTrackIds;
+  const currentTrackIdRef = useRef(currentTrackId);
+  currentTrackIdRef.current = currentTrackId;
+
+  const shouldVirtualize = tracks.length > VIRTUALIZE_THRESHOLD;
+
+  useEffect(() => {
+    if (!shouldVirtualize) return;
+    const container = scrollContainerRef?.current;
+    const ulEl = listRef.current;
+    if (!container || !ulEl) return;
+
+    const measureOffsetAndViewport = () => {
+      const containerRect = container.getBoundingClientRect();
+      const ulRect = ulEl.getBoundingClientRect();
+      listOffsetTopRef.current = Math.max(
+        0,
+        ulRect.top - containerRect.top + container.scrollTop
+      );
+      setScrollViewport({
+        scrollTop: Math.max(0, container.scrollTop - listOffsetTopRef.current),
+        viewportHeight: container.clientHeight || window.innerHeight || 900,
+      });
+    };
+
+    measureOffsetAndViewport();
+
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const relScroll = Math.max(
+          0,
+          container.scrollTop - listOffsetTopRef.current
+        );
+        const vpH = container.clientHeight || window.innerHeight || 900;
+        setScrollViewport((prev) =>
+          Math.abs(prev.scrollTop - relScroll) < 12 &&
+          prev.viewportHeight === vpH
+            ? prev
+            : { scrollTop: relScroll, viewportHeight: vpH }
+        );
+      });
+    };
+
+    container.addEventListener('scroll', onScroll, { passive: true });
+    const resizeObs =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(measureOffsetAndViewport)
+        : null;
+    resizeObs?.observe(container);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      container.removeEventListener('scroll', onScroll);
+      resizeObs?.disconnect();
+    };
+  }, [shouldVirtualize, scrollContainerRef, tracks.length, multiSelectMode]);
+
+  const virtualWindow = useMemo(() => {
+    if (!shouldVirtualize) {
+      return {
+        startIndex: 0,
+        endIndex: tracks.length,
+        topSpacerPx: 0,
+        bottomSpacerPx: 0,
+        totalHeight: tracks.length * TRACK_ROW_HEIGHT_PX,
+      };
+    }
+    return computeVirtualWindow({
+      totalCount: tracks.length,
+      itemHeight: TRACK_ROW_HEIGHT_PX,
+      scrollTop: scrollViewport.scrollTop,
+      viewportHeight: scrollViewport.viewportHeight,
+      overscan: VIRTUAL_OVERSCAN,
+    });
+  }, [shouldVirtualize, tracks.length, scrollViewport]);
+
+  const visibleTracks = useMemo(
+    () => tracks.slice(virtualWindow.startIndex, virtualWindow.endIndex),
+    [tracks, virtualWindow.startIndex, virtualWindow.endIndex]
+  );
+
+  const handleToggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-  };
+  }, []);
 
-  const handlePlayOrPause = (id: string) => {
-    if (id === currentTrackId) {
-      onTogglePlayPause();
-    } else {
-      onPlayTrack(id, allTrackIds);
-    }
-  };
+  const handlePlayOrPause = useCallback(
+    (id: string) => {
+      if (id === currentTrackIdRef.current) {
+        onTogglePlayPause();
+      } else {
+        onPlayTrack(id, allTrackIdsRef.current);
+      }
+    },
+    [onTogglePlayPause, onPlayTrack]
+  );
+
+  const handleToggleMenu = useCallback((id: string) => {
+    setOpenMenuTrackId((prev) => (prev === id ? null : id));
+  }, []);
+
+  const handleCloseMenu = useCallback(() => {
+    setOpenMenuTrackId(null);
+  }, []);
 
   const sortOptions: { field: SortField; label: string }[] = [
     { field: 'title', label: 'Title' },
@@ -441,26 +688,63 @@ export function TrackListView({
     { field: 'dateAdded', label: 'Date Added' },
   ];
 
+  const SortIcon = sortDirection === 'asc' ? ArrowUp : ArrowDown;
+
   return (
-    <div className="px-4 sm:px-8 py-6 space-y-5 max-w-6xl">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-white/[0.08]">
+    <div className="px-4 sm:px-8 py-6 space-y-6 max-w-[1440px] mx-auto">
+      {activeView && onSelectView && (
+        <LibraryTabs
+          activeView={activeView}
+          counts={libraryCounts}
+          onSelectView={onSelectView}
+        />
+      )}
+
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-zinc-900 dark:text-[#F4F4F6]">
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-[#111114] dark:text-[#F4F4F7]">
             {title}
           </h1>
-          <p className="text-xs font-mono tabular-nums text-zinc-500 dark:text-[#8C8C96] mt-1">
+          <p className="text-xs font-mono tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mt-1.5">
             {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
             {subtitle ? ` · ${subtitle}` : ''}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {hasFiltersSupport && (
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((o) => !o)}
+              aria-expanded={filtersOpen}
+              className={`min-h-[40px] px-4 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                filtersOpen || activeFilterCount > 0
+                  ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.1)] text-[var(--accent-ink)]'
+                  : 'bg-[#F4F4F8] dark:bg-[#191920] border-black/[0.06] dark:border-white/[0.08] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+            </button>
+          )}
+
+          {onOpenDuplicateFinder && (totalUnfilteredCount ?? tracks.length) > 0 && (
+            <button
+              type="button"
+              onClick={onOpenDuplicateFinder}
+              className="min-h-[40px] px-4 py-2 rounded-full border border-black/[0.06] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#191920] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <ScanSearch className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>Find Duplicates</span>
+            </button>
+          )}
+
           {tracks.length > 0 && (
             <>
               <button
                 type="button"
                 onClick={() => onPlayTrack(tracks[0].id, allTrackIds)}
-                className="min-h-[38px] px-4 py-1.5 rounded-lg bg-[#E85D3F] hover:bg-[#D55033] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="min-h-[40px] px-5 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 shadow-[0_6px_16px_rgba(var(--accent-rgb),0.3)] transition-colors"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>Play All</span>
@@ -471,28 +755,41 @@ export function TrackListView({
                 onClick={() => {
                   setMultiSelectMode((m) => !m);
                   setSelectedIds([]);
+                  setPlaylistPickerOpen(false);
                 }}
                 aria-pressed={multiSelectMode}
-                className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] px-4 py-2 rounded-full border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                   multiSelectMode
-                    ? 'bg-zinc-200 dark:bg-[#1D1D22] border-zinc-300 dark:border-white/20 text-zinc-900 dark:text-[#F4F4F6]'
-                    : 'border-zinc-200 dark:border-white/[0.1] text-zinc-700 dark:text-[#C4C4CC]'
+                    ? 'bg-[#111114] dark:bg-white text-white dark:text-[#111114] border-transparent'
+                    : 'bg-[#F4F4F8] dark:bg-[#191920] border-black/[0.06] dark:border-white/[0.08] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7]'
                 }`}
               >
-                {multiSelectMode ? 'Done Selecting' : 'Select'}
+                {multiSelectMode ? 'Done' : 'Select'}
               </button>
             </>
           )}
         </div>
       </div>
 
-      {/* Sort Bar */}
+      {hasFiltersSupport && filtersOpen && filterState && filterFacets && onChangeFilters && onClearFilters && (
+        <LibraryFilterBar
+          filters={filterState}
+          facets={filterFacets}
+          activeCount={activeFilterCount}
+          totalCount={totalUnfilteredCount ?? tracks.length}
+          filteredCount={tracks.length}
+          onChangeFilters={onChangeFilters}
+          onClearFilters={onClearFilters}
+        />
+      )}
+
+      {/* Sort & Multi-Select Bar */}
       {tracks.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
             role="group"
             aria-label="Sort tracks"
-            className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-[#141418] border border-zinc-200 dark:border-white/[0.07] rounded-lg overflow-x-auto"
+            className="flex items-center gap-1 p-1 bg-[#F2F2F6] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] rounded-full overflow-x-auto"
           >
             {sortOptions.map((opt) => {
               const active = sortField === opt.field;
@@ -501,31 +798,41 @@ export function TrackListView({
                   key={opt.field}
                   type="button"
                   onClick={() => onChangeSort(opt.field)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-white dark:bg-[#23232A] text-zinc-900 dark:text-[#F4F4F6] shadow-xs'
-                      : 'text-zinc-600 dark:text-[#8C8C96] hover:text-zinc-900 dark:hover:text-[#F4F4F6]'
+                      ? 'bg-white dark:bg-[#24242C] text-[#111114] dark:text-[#F4F4F7] shadow-xs'
+                      : 'text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7]'
                   }`}
                 >
                   <span>{opt.label}</span>
-                  {active && (
-                    <ArrowDownUp className="w-3 h-3 text-[#E85D3F]" />
-                  )}
-                  {active && (
-                    <span className="font-mono text-[10px] uppercase">
-                      {sortDirection}
-                    </span>
-                  )}
+                  {active && <SortIcon className="w-3 h-3 text-[var(--accent-ink)]" />}
                 </button>
               );
             })}
           </div>
 
           {multiSelectMode && selectedIds.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-mono tabular-nums text-zinc-600 dark:text-[#9C9CA6]">
+            <div className="flex flex-wrap items-center gap-2 relative">
+              <span className="text-xs font-mono tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mr-1">
                 {selectedIds.length} selected
               </span>
+              {onBatchEditTags && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const selectedTracks = tracks.filter((t) =>
+                      selectedSet.has(t.id)
+                    );
+                    if (selectedTracks.length > 0) {
+                      onBatchEditTags(selectedTracks);
+                    }
+                  }}
+                  className="px-3.5 py-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#191920] text-[#111114] dark:text-[#F4F4F7] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Tag className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  <span>Edit Tags</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -533,36 +840,44 @@ export function TrackListView({
                   setMultiSelectMode(false);
                   setSelectedIds([]);
                 }}
-                className="px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-[#23232A] text-white text-xs font-medium whitespace-nowrap"
+                className="px-3.5 py-1.5 rounded-full bg-[#111114] dark:bg-[#262630] text-white text-xs font-medium whitespace-nowrap"
               >
                 Queue Selected
               </button>
               {playlists.length > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <select
-                    aria-label="Choose playlist for selected tracks"
-                    value={targetPlaylistId || playlists[0].id}
-                    onChange={(e) => setTargetPlaylistId(e.target.value)}
-                    className="h-8 px-2 rounded-lg bg-white dark:bg-[#151519] border border-zinc-200 dark:border-white/[0.1] text-xs"
-                  >
-                    {playlists.map((pl) => (
-                      <option key={pl.id} value={pl.id}>
-                        {pl.name}
-                      </option>
-                    ))}
-                  </select>
+                <div className="relative">
                   <button
                     type="button"
-                    onClick={() => {
-                      const pid = targetPlaylistId || playlists[0].id;
-                      onAddMultipleToPlaylist(pid, selectedIds);
-                      setMultiSelectMode(false);
-                      setSelectedIds([]);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#E85D3F] text-white text-xs font-medium whitespace-nowrap"
+                    onClick={() => setPlaylistPickerOpen((o) => !o)}
+                    className="px-3.5 py-1.5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    Add to Playlist
+                    <span>Add to Playlist</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
                   </button>
+                  {playlistPickerOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Choose playlist for selected tracks"
+                      className="absolute right-0 top-10 z-40 w-52 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5 text-xs"
+                    >
+                      {playlists.map((pl) => (
+                        <button
+                          key={pl.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onAddMultipleToPlaylist(pl.id, selectedIds);
+                            setPlaylistPickerOpen(false);
+                            setMultiSelectMode(false);
+                            setSelectedIds([]);
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-[#111114] dark:text-[#F4F4F7] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] truncate"
+                        >
+                          {pl.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -571,14 +886,24 @@ export function TrackListView({
       )}
 
       {tracks.length === 0 ? (
-        <div className="py-12 px-6 rounded-xl bg-white dark:bg-[#131316] border border-zinc-200 dark:border-white/[0.07] text-center">
-          <p className="text-sm text-zinc-600 dark:text-[#9C9CA6]">
+        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] text-center space-y-3">
+          <p className="text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
             {emptyMessage}
           </p>
+          {activeFilterCount > 0 && onClearFilters && (
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="px-4 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold"
+            >
+              Clear All Filters
+            </button>
+          )}
         </div>
       ) : (
-        <div className="border-t border-zinc-200 dark:border-white/[0.08]">
-          <div className="hidden md:grid grid-cols-[44px_1fr_170px_86px_64px_92px] items-center gap-3 px-3 py-2 text-[11px] font-medium text-zinc-500 dark:text-[#6E6E78] border-b border-zinc-200 dark:border-white/[0.06]">
+        /* Borderless Editorial Track Table (Spotify / Apple Music Style) */
+        <div>
+          <div className="hidden md:grid grid-cols-[40px_1fr_200px_76px_64px_88px] items-center gap-3 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#8A8A94] dark:text-[#6C6C78] border-b border-black/[0.06] dark:border-white/[0.06] mb-1">
             <span className="text-center">#</span>
             <span>Title</span>
             <span>Album</span>
@@ -587,53 +912,55 @@ export function TrackListView({
             <span className="text-right">Actions</span>
           </div>
 
-          <ul className="divide-y divide-zinc-200/70 dark:divide-white/[0.05]">
-            {visibleTracks.map((track, idx) => (
-              <TrackRow
-                key={track.id}
-                track={track}
-                index={idx}
-                isCurrent={track.id === currentTrackId}
-                isPlaying={isPlaying}
-                isFavorite={favoriteSet.has(track.id)}
-                multiSelectMode={multiSelectMode}
-                isSelected={selectedSet.has(track.id)}
-                menuOpen={openMenuTrackId === track.id}
-                playlists={playlists}
-                onToggleSelect={handleToggleSelect}
-                onPlayOrPause={handlePlayOrPause}
-                onToggleFavorite={onToggleFavorite}
-                onToggleMenu={(id) =>
-                  setOpenMenuTrackId((prev) => (prev === id ? null : id))
-                }
-                onCloseMenu={() => setOpenMenuTrackId(null)}
-                onPlayNext={onPlayNext}
-                onAddToQueue={onAddToQueue}
-                onAddToPlaylist={onAddTrackToPlaylist}
-                onOpenAlbum={onOpenAlbum}
-                onOpenArtist={onOpenArtist}
-                onShowDetails={onShowTrackDetails}
-                onShare={onShareTrack}
-                onSelectCustomCover={onSelectCustomCover}
-                onAssociateLyricsFile={onAssociateLyricsFile}
-              />
-            ))}
+          <ul
+            ref={listRef}
+            style={
+              shouldVirtualize
+                ? {
+                    paddingTop: virtualWindow.topSpacerPx,
+                    paddingBottom: virtualWindow.bottomSpacerPx,
+                  }
+                : undefined
+            }
+          >
+            {visibleTracks.map((track, localIdx) => {
+              const globalIdx = virtualWindow.startIndex + localIdx;
+              const openUpward =
+                tracks.length > 3 && globalIdx >= tracks.length - 3;
+              return (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  index={globalIdx}
+                  openUpward={openUpward}
+                  isCurrent={track.id === currentTrackId}
+                  isPlaying={isPlaying}
+                  isFavorite={favoriteSet.has(track.id)}
+                  multiSelectMode={multiSelectMode}
+                  isSelected={selectedSet.has(track.id)}
+                  menuOpen={openMenuTrackId === track.id}
+                  playlists={playlists}
+                  onToggleSelect={handleToggleSelect}
+                  onPlayOrPause={handlePlayOrPause}
+                  onToggleFavorite={onToggleFavorite}
+                  onToggleMenu={handleToggleMenu}
+                  onCloseMenu={handleCloseMenu}
+                  onPlayNext={onPlayNext}
+                  onAddToQueue={onAddToQueue}
+                  onAddToPlaylist={onAddTrackToPlaylist}
+                  onOpenAlbum={onOpenAlbum}
+                  onOpenArtist={onOpenArtist}
+                  onShowDetails={onShowTrackDetails}
+                  onShare={onShareTrack}
+                  onSelectCustomCover={onSelectCustomCover}
+                  onAssociateLyricsFile={onAssociateLyricsFile}
+                  onEditTags={onEditTrackTags}
+                />
+              );
+            })}
           </ul>
-
-          {visibleCount < tracks.length && (
-            <div className="pt-5 flex justify-center">
-              <button
-                type="button"
-                onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-                className="px-5 py-2.5 rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#151519] text-xs font-medium text-zinc-800 dark:text-[#F4F4F6] hover:border-[#E85D3F]"
-              >
-                Show {Math.min(PAGE_SIZE, tracks.length - visibleCount)} More (
-                {tracks.length - visibleCount} remaining)
-              </button>
-            </div>
-          )}
         </div>
       )}
     </div>
   );
-}
+});

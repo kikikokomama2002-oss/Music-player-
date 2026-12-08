@@ -11,6 +11,12 @@ import type {
   Track,
 } from '../types/music';
 
+export function getGreetingForHour(hour = new Date().getHours()): string {
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
 export function formatTimecode(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
   const total = Math.floor(seconds);
@@ -27,7 +33,14 @@ export function formatTimecode(seconds: number): string {
 }
 
 export function formatAlbumDuration(tracks: Track[]): string {
-  const totalSec = tracks.reduce((sum, t) => sum + (t.durationSec || 0), 0);
+  const totalSec = tracks.reduce(
+    (sum, t) =>
+      sum +
+      (typeof t.durationSec === 'number' && Number.isFinite(t.durationSec) && t.durationSec > 0
+        ? t.durationSec
+        : 0),
+    0
+  );
   const hrs = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
   const secs = Math.floor(totalSec % 60);
@@ -155,6 +168,7 @@ export function groupTracksIntoAlbums(tracks: Track[]): AlbumGroup[] {
   const map = new Map<string, AlbumGroup>();
   for (const track of tracks) {
     const key = track.albumId || `alb-${track.album.toLowerCase()}`;
+    const trackDur = Number.isFinite(track.durationSec) ? Math.max(0, track.durationSec) : 0;
     const existing = map.get(key);
     if (!existing) {
       map.set(key, {
@@ -162,14 +176,18 @@ export function groupTracksIntoAlbums(tracks: Track[]): AlbumGroup[] {
         title: track.album || 'Unknown Album',
         artist: track.artist || 'Unknown Artist',
         artworkUrl: track.artworkUrl,
+        thumbnailUrl: track.thumbnailUrl,
         trackIds: [track.id],
-        totalDurationSec: track.durationSec,
+        totalDurationSec: trackDur,
       });
     } else {
       existing.trackIds.push(track.id);
-      existing.totalDurationSec += track.durationSec;
+      existing.totalDurationSec += trackDur;
       if (!existing.artworkUrl && track.artworkUrl) {
         existing.artworkUrl = track.artworkUrl;
+      }
+      if (!existing.thumbnailUrl && track.thumbnailUrl) {
+        existing.thumbnailUrl = track.thumbnailUrl;
       }
     }
   }
@@ -182,23 +200,28 @@ export function groupTracksIntoArtists(tracks: Track[]): ArtistGroup[] {
   const map = new Map<string, ArtistGroup>();
   for (const track of tracks) {
     const name = track.artist || 'Unknown Artist';
+    const trackDur = Number.isFinite(track.durationSec) ? Math.max(0, track.durationSec) : 0;
     const existing = map.get(name);
     if (!existing) {
       map.set(name, {
         name,
         artworkUrl: track.artworkUrl,
+        thumbnailUrl: track.thumbnailUrl,
         albumIds: track.albumId ? [track.albumId] : [],
         trackIds: [track.id],
-        totalDurationSec: track.durationSec,
+        totalDurationSec: trackDur,
       });
     } else {
       existing.trackIds.push(track.id);
-      existing.totalDurationSec += track.durationSec;
+      existing.totalDurationSec += trackDur;
       if (track.albumId && !existing.albumIds.includes(track.albumId)) {
         existing.albumIds.push(track.albumId);
       }
       if (!existing.artworkUrl && track.artworkUrl) {
         existing.artworkUrl = track.artworkUrl;
+      }
+      if (!existing.thumbnailUrl && track.thumbnailUrl) {
+        existing.thumbnailUrl = track.thumbnailUrl;
       }
     }
   }
@@ -211,17 +234,18 @@ export function groupTracksIntoFolders(tracks: Track[]): FolderGroup[] {
   const map = new Map<string, FolderGroup>();
   for (const track of tracks) {
     const path = track.folderPath || '/';
+    const trackDur = Number.isFinite(track.durationSec) ? Math.max(0, track.durationSec) : 0;
     const existing = map.get(path);
     if (!existing) {
       map.set(path, {
         path,
         name: track.folderName || 'Music',
         trackIds: [track.id],
-        totalDurationSec: track.durationSec,
+        totalDurationSec: trackDur,
       });
     } else {
       existing.trackIds.push(track.id);
-      existing.totalDurationSec += track.durationSec;
+      existing.totalDurationSec += trackDur;
     }
   }
   return Array.from(map.values()).sort((a, b) =>
@@ -499,4 +523,53 @@ export function formatRemainingSleepTimer(
   const mins = Math.floor(remainingSec / 60);
   const secs = remainingSec % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export interface VirtualWindow {
+  startIndex: number;
+  endIndex: number;
+  topSpacerPx: number;
+  bottomSpacerPx: number;
+  totalHeight: number;
+}
+
+export function computeVirtualWindow(params: {
+  totalCount: number;
+  itemHeight: number;
+  scrollTop: number;
+  viewportHeight: number;
+  overscan?: number;
+}): VirtualWindow {
+  const totalCount = Math.max(0, Math.floor(params.totalCount));
+  const itemHeight = Math.max(1, params.itemHeight);
+  const totalHeight = totalCount * itemHeight;
+  if (totalCount === 0) {
+    return {
+      startIndex: 0,
+      endIndex: 0,
+      topSpacerPx: 0,
+      bottomSpacerPx: 0,
+      totalHeight: 0,
+    };
+  }
+  const overscan = Math.max(0, Math.floor(params.overscan ?? 6));
+  const scrollTop = Math.max(0, params.scrollTop);
+  const viewportHeight = Math.max(itemHeight, params.viewportHeight);
+
+  const visibleStart = Math.floor(scrollTop / itemHeight);
+  const visibleEnd = Math.ceil((scrollTop + viewportHeight) / itemHeight);
+
+  const startIndex = Math.max(0, Math.min(totalCount - 1, visibleStart - overscan));
+  const endIndex = Math.max(startIndex + 1, Math.min(totalCount, visibleEnd + overscan));
+
+  const topSpacerPx = startIndex * itemHeight;
+  const bottomSpacerPx = Math.max(0, (totalCount - endIndex) * itemHeight);
+
+  return {
+    startIndex,
+    endIndex,
+    topSpacerPx,
+    bottomSpacerPx,
+    totalHeight,
+  };
 }

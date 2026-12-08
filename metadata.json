@@ -1,6 +1,6 @@
 {
   "name": "Cadence Studio",
-  "description": "Offline Android & desktop hi-fi music player powered by Android MediaStore scanning, Media3 ExoPlayer background playback, synced LRC lyrics, and hardware audio effects.",
+  "description": "Offline local music player featuring Android MediaStore scanning, Media3 background playback, synced LRC lyrics, 5-band equalizer, folders, playlists, and custom album artwork.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -2,22 +2,127 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-sans: "DM Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --accent: #D8492A;
+  --accent-hover: #BA3E24;
+  --accent-ink: #C53F22;
+  --accent-contrast: #FFFFFF;
+  --accent-rgb: 216, 73, 42;
+}
+
+.dark {
+  --accent: #D8492A;
+  --accent-hover: #E16145;
+  --accent-ink: #EE755A;
+  --accent-contrast: #FFFFFF;
+  --accent-rgb: 216, 73, 42;
 }
 
 @layer base {
-  html {
-    font-family: var(--font-sans);
+  html,
+  body {
+    height: 100%;
+    overscroll-behavior: none;
   }
 
-  h1, h2, h3, h4 {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-synthesis-weight: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
     font-family: var(--font-display);
   }
 }
 
-/* Custom precision range input styling for scrub & EQ sliders */
+/* Android edge-to-edge WebView safe area helpers */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.px-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Subtle unobtrusive scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(140, 140, 155, 0.25) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(140, 140, 155, 0.25);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(140, 140, 155, 0.45);
+}
+
+/* Skips offscreen layout/paint for card grids and rows on large libraries */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 230px;
+}
+
+.cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
+}
+
+/* Compositor-only live playback bars for active track indicator */
+@keyframes cadence-eq-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar-1 {
+  transform-origin: bottom;
+  animation: cadence-eq-pulse 0.78s ease-in-out infinite;
+}
+
+.eq-bar-2 {
+  transform-origin: bottom;
+  animation: cadence-eq-pulse 0.56s ease-in-out 0.18s infinite;
+}
+
+.eq-bar-3 {
+  transform-origin: bottom;
+  animation: cadence-eq-pulse 0.68s ease-in-out 0.34s infinite;
+}
+
+/* Custom precision range input styling */
 input[type="range"].studio-range {
   -webkit-appearance: none;
   appearance: none;
@@ -26,7 +131,7 @@ input[type="range"].studio-range {
 }
 
 input[type="range"].studio-range:focus-visible {
-  outline: 2px solid #e85d3f;
+  outline: 2px solid var(--accent);
   outline-offset: 4px;
   border-radius: 4px;
 }
@@ -39,17 +144,19 @@ input[type="range"].studio-range::-webkit-slider-runnable-track {
 input[type="range"].studio-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   border-radius: 9999px;
   background: #ffffff;
-  border: 2px solid #e85d3f;
-  margin-top: -4px;
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  margin-top: -4.5px;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-input[type="range"].studio-range:hover::-webkit-slider-thumb {
-  transform: scale(1.2);
+input[type="range"].studio-range:hover::-webkit-slider-thumb,
+input[type="range"].studio-range:active::-webkit-slider-thumb {
+  transform: scale(1.18);
 }
 
 input[type="range"].studio-range::-moz-range-track {
@@ -58,15 +165,55 @@ input[type="range"].studio-range::-moz-range-track {
 }
 
 input[type="range"].studio-range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   border-radius: 9999px;
   background: #ffffff;
-  border: 2px solid #e85d3f;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* Vertical precision EQ fader overlay */
+input[type="range"].studio-range-vertical {
+  -webkit-appearance: none;
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 40px;
+  height: 164px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+
+input[type="range"].studio-range-vertical::-webkit-slider-runnable-track {
+  background: transparent;
+}
+
+input[type="range"].studio-range-vertical::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 16px;
+  background: transparent;
+  border: 0;
+}
+
+input[type="range"].studio-range-vertical::-moz-range-track {
+  background: transparent;
+}
+
+input[type="range"].studio-range-vertical::-moz-range-thumb {
+  width: 24px;
+  height: 16px;
+  background: transparent;
+  border: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

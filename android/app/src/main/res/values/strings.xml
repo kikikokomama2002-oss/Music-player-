@@ -4,4 +4,16 @@
     <string name="title_activity_main">Cadence Studio</string>
     <string name="package_name">com.cadence.studio</string>
     <string name="custom_url_scheme">com.cadence.studio</string>
+
+    <string name="widget_compact_label">Cadence Compact Player</string>
+    <string name="widget_expanded_label">Cadence Studio Player</string>
+    <string name="widget_compact_desc">Compact offline playback controls with artwork</string>
+    <string name="widget_expanded_desc">Expanded offline player with artwork, progress bar, and favorite toggle</string>
+    <string name="widget_idle_title">No Track Loaded</string>
+    <string name="widget_idle_subtitle">Tap to open Cadence Studio</string>
+    <string name="widget_artwork_desc">Album artwork</string>
+    <string name="widget_play_pause_desc">Play or pause</string>
+    <string name="widget_prev_desc">Previous track</string>
+    <string name="widget_next_desc">Next track</string>
+    <string name="widget_favorite_desc">Toggle favorite</string>
 </resources>

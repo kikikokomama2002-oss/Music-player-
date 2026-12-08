@@ -1,5 +1,13 @@
-import type { Track } from '../types/music';
+import type {
+  ReplayGainMetadata,
+  Track,
+  TrackTagEditItemResult,
+  TrackTagEditResult,
+  TrackTagPatch,
+} from '../types/music';
 import { extractAudioMetadataFromBlob } from './audioMetadataParser';
+import { validateTagPatch, writeTagsToAudioBlob } from './audioTagWriter';
+import { hashAudioSampleBytes } from './duplicateFinder';
 import { deriveMetadataFromFilename, estimateBitrateKbps } from './musicLogic';
 
 const DB_NAME = 'cadence_studio_offline_db';
@@ -17,6 +25,10 @@ interface StoredWebTrackRecord {
   artist: string;
   album: string;
   albumId: string;
+  albumArtist?: string;
+  genre?: string;
+  year?: number;
+  discNumber?: number;
   durationSec: number;
   trackNumber: number;
   bitrateKbps?: number;
@@ -27,6 +39,7 @@ interface StoredWebTrackRecord {
   folderPath: string;
   folderName: string;
   embeddedLyrics?: string;
+  replayGain?: ReplayGainMetadata;
   artworkKey?: string;
 }
 
@@ -124,9 +137,11 @@ function probeAudioDuration(blob: Blob): Promise<number> {
   });
 }
 
+import { clearCachedThumbnails } from './artworkCache';
+
 async function prepareValidatedArtworkBlob(
   blob: Blob,
-  maxSize = 960
+  maxSize = 1024
 ): Promise<Blob | null> {
   if (typeof document === 'undefined' || typeof createImageBitmap === 'undefined') {
     return blob;
@@ -134,7 +149,7 @@ async function prepareValidatedArtworkBlob(
   try {
     const bitmap = await createImageBitmap(blob);
     const maxDim = Math.max(bitmap.width, bitmap.height);
-    if (maxDim <= maxSize && blob.size <= 1.2 * 1024 * 1024) {
+    if (maxDim <= maxSize && blob.size <= 1.5 * 1024 * 1024) {
       bitmap.close();
       return blob;
     }
@@ -149,6 +164,8 @@ async function prepareValidatedArtworkBlob(
       bitmap.close();
       return blob;
     }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bitmap, 0, 0, targetW, targetH);
     bitmap.close();
 
@@ -196,6 +213,10 @@ function mapRecordToTrack(
     artist: record.artist,
     album: record.album,
     albumId: record.albumId,
+    albumArtist: record.albumArtist,
+    genre: record.genre,
+    year: record.year,
+    discNumber: record.discNumber,
     durationSec: record.durationSec,
     durationMs: record.durationSec * 1000,
     trackNumber: record.trackNumber,
@@ -211,6 +232,7 @@ function mapRecordToTrack(
     artworkPath: record.artworkKey ?? '',
     artworkUrl,
     embeddedLyrics: record.embeddedLyrics,
+    replayGain: record.replayGain,
     source: 'web-file',
   };
 }
@@ -334,6 +356,10 @@ export async function importWebAudioFiles(
       artist,
       album: albumName,
       albumId,
+      albumArtist: parsedTags.albumArtist || undefined,
+      genre: parsedTags.genre || undefined,
+      year: parsedTags.year,
+      discNumber: parsedTags.discNumber,
       durationSec,
       trackNumber,
       bitrateKbps,
@@ -344,6 +370,7 @@ export async function importWebAudioFiles(
       folderPath,
       folderName,
       embeddedLyrics: parsedTags.lyrics || undefined,
+      replayGain: parsedTags.replayGain,
       artworkKey: artworkKey || undefined,
     };
 
@@ -363,6 +390,10 @@ export async function importWebAudioFiles(
       artist: record.artist,
       album: record.album,
       albumId: record.albumId,
+      albumArtist: record.albumArtist,
+      genre: record.genre,
+      year: record.year,
+      discNumber: record.discNumber,
       durationSec: record.durationSec,
       durationMs: record.durationSec * 1000,
       trackNumber: record.trackNumber,
@@ -376,6 +407,7 @@ export async function importWebAudioFiles(
       artworkPath: artworkKey,
       artworkUrl,
       embeddedLyrics: record.embeddedLyrics,
+      replayGain: record.replayGain,
       source: 'web-file',
     });
   }
@@ -436,11 +468,16 @@ export async function refreshWebLibraryMetadata(
         title: parsed.title || record.title || fallbackMeta.title,
         artist: parsed.artist || record.artist || fallbackMeta.artist,
         album: parsed.album || record.album || 'Local Imports',
+        albumArtist: parsed.albumArtist || record.albumArtist,
+        genre: parsed.genre || record.genre,
+        year: parsed.year ?? record.year,
+        discNumber: parsed.discNumber ?? record.discNumber,
         trackNumber: parsed.trackNumber || record.trackNumber || 1,
         bitrateKbps:
           record.bitrateKbps ??
           estimateBitrateKbps(record.sizeBytes, record.durationSec),
         embeddedLyrics: parsed.lyrics || record.embeddedLyrics,
+        replayGain: parsed.replayGain ?? record.replayGain,
       };
       updated.albumId = `alb-web-${updated.album.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
@@ -493,7 +530,7 @@ export async function saveCustomArtwork(
   key: string,
   fileOrBlob: Blob
 ): Promise<string> {
-  const validated = await prepareValidatedArtworkBlob(fileOrBlob, 960);
+  const validated = await prepareValidatedArtworkBlob(fileOrBlob, 1024);
   if (!validated) {
     throw new Error('Selected file is not a decodable image.');
   }
@@ -567,6 +604,7 @@ export async function clearWebArtworkCache(): Promise<{ clearedBytes: number }> 
       });
     }
     db.close();
+    clearCachedThumbnails();
   } catch {
     // Ignore
   }
@@ -767,7 +805,312 @@ export async function clearStoredWebTracks(): Promise<void> {
     trackBlobUrlCache.clear();
     artworkBlobUrlCache.forEach((u) => URL.revokeObjectURL(u));
     artworkBlobUrlCache.clear();
+    clearCachedThumbnails();
   } catch {
     // Ignore
   }
+}
+
+export async function getWebTrackFingerprints(
+  trackIds: string[]
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  if (trackIds.length === 0) return result;
+  try {
+    const db = await openDb();
+    const CHUNK = 16 * 1024;
+    for (const trackId of trackIds) {
+      const record = await new Promise<StoredWebTrackRecord | undefined>(
+        (resolve, reject) => {
+          const tx = db.transaction(STORE_TRACKS, 'readonly');
+          const req = tx.objectStore(STORE_TRACKS).get(trackId);
+          req.onsuccess = () => resolve(req.result as StoredWebTrackRecord | undefined);
+          req.onerror = () => reject(req.error);
+        }
+      );
+      if (!record?.blob) continue;
+
+      const size = record.blob.size;
+      let sampleBytes: Uint8Array;
+      if (size <= CHUNK * 3) {
+        sampleBytes = new Uint8Array(await record.blob.arrayBuffer());
+      } else {
+        const mid = Math.max(0, Math.floor(size / 2 - CHUNK / 2));
+        const tail = Math.max(0, size - CHUNK);
+        const [headBuf, midBuf, tailBuf] = await Promise.all([
+          record.blob.slice(0, CHUNK).arrayBuffer(),
+          record.blob.slice(mid, mid + CHUNK).arrayBuffer(),
+          record.blob.slice(tail, size).arrayBuffer(),
+        ]);
+        sampleBytes = new Uint8Array(
+          headBuf.byteLength + midBuf.byteLength + tailBuf.byteLength
+        );
+        sampleBytes.set(new Uint8Array(headBuf), 0);
+        sampleBytes.set(new Uint8Array(midBuf), headBuf.byteLength);
+        sampleBytes.set(
+          new Uint8Array(tailBuf),
+          headBuf.byteLength + midBuf.byteLength
+        );
+      }
+      result[trackId] = await hashAudioSampleBytes(size, sampleBytes);
+    }
+    db.close();
+  } catch {
+    // Return partial results collected
+  }
+  return result;
+}
+
+export async function updateWebTrackTags(
+  trackIds: string[],
+  patch: TrackTagPatch,
+  isBatch = false
+): Promise<TrackTagEditResult> {
+  const validation = validateTagPatch(patch, isBatch);
+  if (!validation.valid) {
+    return {
+      results: trackIds.map((trackId) => ({
+        trackId,
+        success: false,
+        verified: false,
+        error: validation.errors.join(' '),
+      })),
+      succeededCount: 0,
+      failedCount: trackIds.length,
+    };
+  }
+
+  let db: IDBDatabase | null = null;
+  const results: TrackTagEditItemResult[] = [];
+  let succeededCount = 0;
+  let failedCount = 0;
+
+  try {
+    db = await openDb();
+    for (const trackId of trackIds) {
+      const record = await new Promise<StoredWebTrackRecord | undefined>(
+        (resolve, reject) => {
+          const tx = db!.transaction(STORE_TRACKS, 'readonly');
+          const req = tx.objectStore(STORE_TRACKS).get(trackId);
+          req.onsuccess = () => resolve(req.result as StoredWebTrackRecord | undefined);
+          req.onerror = () => reject(req.error);
+        }
+      );
+
+      if (!record) {
+        failedCount++;
+        results.push({
+          trackId,
+          success: false,
+          verified: false,
+          error: 'Track file was not found in browser storage.',
+        });
+        continue;
+      }
+
+      const { result, updatedBlob } = await writeTagsToAudioBlob(
+        record.blob,
+        patch,
+        record.formatLabel,
+        isBatch
+      );
+
+      if (!result.success || !result.verified || !updatedBlob) {
+        failedCount++;
+        results.push({
+          trackId,
+          success: false,
+          verified: false,
+          error: result.error || 'Failed to write verified tags.',
+        });
+        continue;
+      }
+
+      const nextTitle =
+        patch.title !== undefined && patch.title.trim()
+          ? patch.title.trim()
+          : record.title;
+      const nextArtist =
+        patch.artist !== undefined ? patch.artist.trim() || 'Unknown Artist' : record.artist;
+      const nextAlbum =
+        patch.album !== undefined ? patch.album.trim() || 'Unknown Album' : record.album;
+      const nextAlbumArtist =
+        patch.albumArtist !== undefined
+          ? patch.albumArtist.trim() || undefined
+          : record.albumArtist;
+      const nextGenre =
+        patch.genre !== undefined ? patch.genre.trim() || undefined : record.genre;
+      const nextYear =
+        patch.year !== undefined ? (patch.year === null ? undefined : patch.year) : record.year;
+      const nextTrackNum =
+        patch.trackNumber !== undefined
+          ? patch.trackNumber === null
+            ? 1
+            : patch.trackNumber
+          : record.trackNumber;
+      const nextDiscNum =
+        patch.discNumber !== undefined
+          ? patch.discNumber === null
+            ? undefined
+            : patch.discNumber
+          : record.discNumber;
+
+      let nextArtworkKey = record.artworkKey;
+      let nextArtworkUrl: string | undefined;
+
+      if (patch.artworkMode === 'remove') {
+        if (record.artworkKey && record.artworkKey.startsWith('embedded-')) {
+          await new Promise<void>((resolve, reject) => {
+            const tx = db!.transaction(STORE_ARTWORK, 'readwrite');
+            tx.objectStore(STORE_ARTWORK).delete(record.artworkKey!);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          revokeArtworkUrl(record.artworkKey);
+        }
+        nextArtworkKey = undefined;
+        nextArtworkUrl = '';
+      } else if (patch.artworkMode === 'replace' && patch.artworkBytes) {
+        const rawArtBlob = new Blob([new Uint8Array(patch.artworkBytes)], {
+          type: patch.artworkMime || 'image/jpeg',
+        });
+        const validatedArt = (await prepareValidatedArtworkBlob(rawArtBlob)) ?? rawArtBlob;
+        const artKey = `embedded-${record.id}`;
+        await new Promise<void>((resolve, reject) => {
+          const tx = db!.transaction(STORE_ARTWORK, 'readwrite');
+          tx.objectStore(STORE_ARTWORK).put({
+            key: artKey,
+            blob: validatedArt,
+            updatedAt: Date.now(),
+          } satisfies StoredArtworkRecord);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        revokeArtworkUrl(artKey);
+        nextArtworkUrl = getOrCreateArtworkUrl(artKey, validatedArt);
+        nextArtworkKey = artKey;
+      }
+
+      const updatedRecord: StoredWebTrackRecord = {
+        ...record,
+        blob: updatedBlob,
+        sizeBytes: updatedBlob.size,
+        title: nextTitle,
+        artist: nextArtist,
+        album: nextAlbum,
+        albumId: `alb-web-${nextAlbum.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        albumArtist: nextAlbumArtist,
+        genre: nextGenre,
+        year: nextYear,
+        trackNumber: nextTrackNum,
+        discNumber: nextDiscNum,
+        artworkKey: nextArtworkKey,
+      };
+
+      await new Promise<void>((resolve, reject) => {
+        const tx = db!.transaction(STORE_TRACKS, 'readwrite');
+        tx.objectStore(STORE_TRACKS).put(updatedRecord);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+
+      const oldUrl = trackBlobUrlCache.get(record.id);
+      if (oldUrl) {
+        URL.revokeObjectURL(oldUrl);
+        trackBlobUrlCache.delete(record.id);
+      }
+      const nextUri = getOrCreateTrackUrl(record.id, updatedBlob);
+
+      succeededCount++;
+      results.push({
+        trackId,
+        success: true,
+        verified: true,
+        updatedTrack: {
+          uri: nextUri,
+          sizeBytes: updatedRecord.sizeBytes,
+          title: updatedRecord.title,
+          artist: updatedRecord.artist,
+          album: updatedRecord.album,
+          albumId: updatedRecord.albumId,
+          albumArtist: updatedRecord.albumArtist,
+          genre: updatedRecord.genre,
+          year: updatedRecord.year,
+          trackNumber: updatedRecord.trackNumber,
+          discNumber: updatedRecord.discNumber,
+          artworkPath: nextArtworkKey || '',
+          ...(nextArtworkUrl !== undefined
+            ? { artworkUrl: nextArtworkUrl, thumbnailUrl: nextArtworkUrl }
+            : {}),
+        },
+      });
+    }
+    clearCachedThumbnails();
+  } catch (err) {
+    for (const id of trackIds) {
+      if (!results.some((r) => r.trackId === id)) {
+        failedCount++;
+        results.push({
+          trackId: id,
+          success: false,
+          verified: false,
+          error:
+            err instanceof Error ? err.message : 'Unable to save tag updates.',
+        });
+      }
+    }
+  } finally {
+    db?.close();
+  }
+
+  return {
+    results,
+    succeededCount,
+    failedCount,
+  };
+}
+
+export async function deleteWebTracks(
+  trackIds: string[]
+): Promise<{ deletedIds: string[]; failedIds: string[] }> {
+  const deletedIds: string[] = [];
+  const failedIds: string[] = [];
+  if (trackIds.length === 0) return { deletedIds, failedIds };
+
+  try {
+    const db = await openDb();
+    for (const trackId of trackIds) {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(
+            [STORE_TRACKS, STORE_ARTWORK, STORE_TRACK_LYRICS],
+            'readwrite'
+          );
+          tx.objectStore(STORE_TRACKS).delete(trackId);
+          tx.objectStore(STORE_ARTWORK).delete(`embedded-${trackId}`);
+          tx.objectStore(STORE_ARTWORK).delete(`custom-track-${trackId}`);
+          tx.objectStore(STORE_TRACK_LYRICS).delete(trackId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        const oldUrl = trackBlobUrlCache.get(trackId);
+        if (oldUrl) {
+          URL.revokeObjectURL(oldUrl);
+          trackBlobUrlCache.delete(trackId);
+        }
+        revokeArtworkUrl(`embedded-${trackId}`);
+        revokeArtworkUrl(`custom-track-${trackId}`);
+        deletedIds.push(trackId);
+      } catch {
+        failedIds.push(trackId);
+      }
+    }
+    db.close();
+    clearCachedThumbnails();
+  } catch {
+    for (const id of trackIds) {
+      if (!deletedIds.includes(id)) failedIds.push(id);
+    }
+  }
+  return { deletedIds, failedIds };
 }

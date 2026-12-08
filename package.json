@@ -4,11 +4,13 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts",
+    "start": "NODE_ENV=production node server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test": "tsx --test src/utils/musicLogic.test.ts src/utils/phase1Features.test.ts src/utils/phase2Features.test.ts src/utils/phase3Refinements.test.ts src/utils/navigationStack.test.ts",
     "cap:sync": "npm run build && npx cap sync android",
     "android:apk": "npm run build && npx cap sync android && cd android && ./gradlew assembleDebug"
   },
@@ -16,7 +18,6 @@
     "@capacitor/android": "^8.6.2",
     "@capacitor/cli": "^8.6.2",
     "@capacitor/core": "^8.6.2",
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
@@ -37,9 +38,5 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "@types/express": "^4.17.21"
-  },
-  "allowScripts": {
-    "esbuild@0.28.2": true,
-    "protobufjs@7.6.6": true
   }
 }

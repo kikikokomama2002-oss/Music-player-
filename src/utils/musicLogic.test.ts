@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Playlist, Track } from '../types/music';
 import {
   clampEqGainDb,
+  computeVirtualWindow,
   deduplicateTracks,
   deriveMetadataFromFilename,
   enqueueTrackUnique,
@@ -14,6 +15,7 @@ import {
   formatFileSize,
   formatRemainingSleepTimer,
   formatTimecode,
+  getGreetingForHour,
   getNextTrackId,
   getPreviousTrackId,
   getRecentlyAddedTracks,
@@ -27,6 +29,13 @@ import {
   validatePlaylistInput,
 } from './musicLogic';
 import { parseAudioBinaryTags } from './audioMetadataParser';
+import {
+  mapNativeScannedTracks,
+  normalizeNativePermissionResponse,
+  runAutoStartupScan,
+  runForegroundRescan,
+  type NativeScannedTrackPayload,
+} from './scanController';
 
 const SAMPLE_TRACKS: Track[] = [
   {
@@ -462,3 +471,297 @@ test('parseAudioBinaryTags extracts OGG OpusTags metadata, lyrics, and METADATA_
   assert.equal(parsed.artworkMime, 'image/png');
   assert.deepEqual(Array.from(parsed.artworkBytes || []), pngBytes);
 });
+
+test('getGreetingForHour returns time-of-day greetings cleanly', () => {
+  assert.equal(getGreetingForHour(8), 'Good morning');
+  assert.equal(getGreetingForHour(14), 'Good afternoon');
+  assert.equal(getGreetingForHour(21), 'Good evening');
+});
+
+test('offline queue, deduplication, sorting, and favorites filtering behave deterministically', () => {
+  const webImport: Track = {
+    id: 'web-1',
+    uri: 'blob:http://localhost/track-1',
+    filePath: 'Offline/Ambient Signal.mp3',
+    title: 'Ambient Signal',
+    artist: 'Aether Unit',
+    album: 'Local Imports',
+    albumId: 'web-alb-1',
+    durationSec: 240,
+    durationMs: 240000,
+    trackNumber: 1,
+    mimeType: 'audio/mpeg',
+    formatLabel: 'MP3',
+    sizeBytes: 5_400_000,
+    dateAdded: 1700000900,
+    folderPath: 'Offline',
+    folderName: 'Offline',
+    artworkPath: '',
+    artworkUrl: '',
+    source: 'web-file',
+  };
+
+  const combined = deduplicateTracks([...SAMPLE_TRACKS, webImport, { ...webImport }]);
+  assert.equal(combined.length, 4);
+
+  const sortedByDuration = sortTracks(combined, 'duration', 'desc');
+  assert.equal(sortedByDuration[0].id, 'ms-3');
+
+  let q = enqueueTrackUnique(['ms-1', 'ms-2'], webImport.id);
+  q = enqueueTrackUnique(q, webImport.id);
+  assert.deepEqual(q, ['ms-1', 'ms-2', 'web-1']);
+
+  q = playNextInQueue(q, 'ms-1', 'web-1');
+  assert.deepEqual(q, ['ms-1', 'web-1', 'ms-2']);
+
+  q = moveQueueItem(q, 2, 1);
+  assert.deepEqual(q, ['ms-1', 'ms-2', 'web-1']);
+
+  const favIds = new Set(['ms-2', 'web-1']);
+  const favTracks = combined.filter((t) => favIds.has(t.id));
+  assert.equal(favTracks.length, 2);
+  assert.equal(filterTracks(favTracks, 'aether').length, 1);
+});
+
+test('computeVirtualWindow calculates accurate row slice, spacers, and boundary clamping', () => {
+  const empty = computeVirtualWindow({
+    totalCount: 0,
+    itemHeight: 62,
+    scrollTop: 0,
+    viewportHeight: 600,
+    overscan: 8,
+  });
+  assert.deepEqual(empty, {
+    startIndex: 0,
+    endIndex: 0,
+    topSpacerPx: 0,
+    bottomSpacerPx: 0,
+    totalHeight: 0,
+  });
+
+  const top = computeVirtualWindow({
+    totalCount: 400,
+    itemHeight: 62,
+    scrollTop: 0,
+    viewportHeight: 620,
+    overscan: 8,
+  });
+  assert.equal(top.startIndex, 0);
+  assert.equal(top.endIndex, 18); // 10 visible + 8 overscan
+  assert.equal(top.topSpacerPx, 0);
+  assert.equal(top.bottomSpacerPx, (400 - 18) * 62);
+  assert.equal(top.totalHeight, 400 * 62);
+
+  const mid = computeVirtualWindow({
+    totalCount: 400,
+    itemHeight: 62,
+    scrollTop: 6200, // starts at index 100
+    viewportHeight: 620, // 10 visible -> ends at 110
+    overscan: 5,
+  });
+  assert.equal(mid.startIndex, 95);
+  assert.equal(mid.endIndex, 115);
+  assert.equal(mid.topSpacerPx, 95 * 62);
+  assert.equal(mid.bottomSpacerPx, (400 - 115) * 62);
+
+  const bottom = computeVirtualWindow({
+    totalCount: 400,
+    itemHeight: 62,
+    scrollTop: 99999,
+    viewportHeight: 620,
+    overscan: 8,
+  });
+  assert.equal(bottom.endIndex, 400);
+  assert.equal(bottom.bottomSpacerPx, 0);
+});
+
+test('groupTracksIntoAlbums and groupTracksIntoArtists carry thumbnailUrl cleanly', () => {
+  const withThumbs: Track[] = [
+    { ...SAMPLE_TRACKS[0], artworkUrl: '', thumbnailUrl: '' },
+    {
+      ...SAMPLE_TRACKS[2],
+      artworkUrl: 'file:///cache/alb10_full.jpg',
+      thumbnailUrl: 'file:///cache/alb10_thumb.jpg',
+    },
+  ];
+  const albums = groupTracksIntoAlbums(withThumbs);
+  assert.equal(albums[0].artworkUrl, 'file:///cache/alb10_full.jpg');
+  assert.equal(albums[0].thumbnailUrl, 'file:///cache/alb10_thumb.jpg');
+
+  const artists = groupTracksIntoArtists(withThumbs);
+  assert.equal(artists[0].artworkUrl, 'file:///cache/alb10_full.jpg');
+  assert.equal(artists[0].thumbnailUrl, 'file:///cache/alb10_thumb.jpg');
+});
+
+test('normalizeNativePermissionResponse maps Android permission states accurately', () => {
+  assert.equal(normalizeNativePermissionResponse({ granted: true, media: 'granted' }), 'granted');
+  assert.equal(normalizeNativePermissionResponse({ granted: false, media: 'denied' }), 'denied');
+  assert.equal(
+    normalizeNativePermissionResponse({ granted: false, media: 'prompt-with-rationale' }),
+    'prompt'
+  );
+  assert.equal(normalizeNativePermissionResponse({ granted: false, media: 'prompt' }), 'prompt');
+  assert.equal(normalizeNativePermissionResponse(null), 'unknown');
+});
+
+test('mapNativeScannedTracks keeps tracks without artwork/thumbnails and preserves dual-tier URLs', () => {
+  const payload: NativeScannedTrackPayload[] = [
+    {
+      id: 'ms-101',
+      mediaStoreId: 101,
+      uri: 'content://media/external/audio/media/101',
+      filePath: '/storage/emulated/0/Music/NoCover.mp3',
+      title: 'NoCover',
+      artist: 'Unknown Artist',
+      album: 'Downloads',
+      albumId: 'alb-1',
+      durationSec: 195,
+      durationMs: 195000,
+      trackNumber: 1,
+      mimeType: 'audio/mpeg',
+      formatLabel: 'MP3',
+      sizeBytes: 4_800_000,
+      dateAdded: 1700001000,
+      folderPath: 'Music/',
+      folderName: 'Music',
+      artworkPath: '',
+      thumbnailPath: '',
+    },
+    {
+      id: 'ms-102',
+      mediaStoreId: 102,
+      uri: 'content://media/external/audio/media/102',
+      filePath: '/storage/emulated/0/Music/WithCover.flac',
+      title: 'WithCover',
+      artist: 'Artist B',
+      album: 'Album B',
+      albumId: 'alb-2',
+      durationSec: 240,
+      durationMs: 240000,
+      trackNumber: 1,
+      mimeType: 'audio/flac',
+      formatLabel: 'FLAC',
+      sizeBytes: 25_000_000,
+      dateAdded: 1700002000,
+      folderPath: 'Music/',
+      folderName: 'Music',
+      artworkPath: '/data/cache/alb_2_g0.jpg',
+      thumbnailPath: '/data/cache/alb_2_g0_thumb.jpg',
+    },
+  ];
+
+  const mapped = mapNativeScannedTracks(payload, (p) => `https://localhost/_capacitor_file_${p}`);
+  assert.equal(mapped.length, 2);
+  assert.equal(mapped[0].artworkUrl, '');
+  assert.equal(mapped[0].thumbnailUrl, '');
+  assert.equal(mapped[0].source, 'android');
+  assert.equal(mapped[1].artworkUrl, 'https://localhost/_capacitor_file_/data/cache/alb_2_g0.jpg');
+  assert.equal(mapped[1].thumbnailUrl, 'https://localhost/_capacitor_file_/data/cache/alb_2_g0_thumb.jpg');
+});
+
+test('runAutoStartupScan auto-prompts on first launch, scans on grant, and avoids repeat nag on denial', async () => {
+  let scanCalls = 0;
+  let promptCalls = 0;
+
+  // 1. Fresh install: permission starts as 'prompt', user grants in OS dialog -> auto-scans immediately
+  const firstInstallGranted = await runAutoStartupScan({
+    isNativeAndroid: true,
+    alreadyAutoPrompted: false,
+    checkPermissionStatus: async () => 'prompt',
+    requestPermissions: async () => {
+      promptCalls++;
+      return 'granted';
+    },
+    scanLibrary: async () => {
+      scanCalls++;
+      return [...SAMPLE_TRACKS, SAMPLE_TRACKS[0]];
+    },
+  });
+  assert.equal(promptCalls, 1);
+  assert.equal(scanCalls, 1);
+  assert.equal(firstInstallGranted.didAutoPrompt, true);
+  assert.equal(firstInstallGranted.permissionStatus, 'granted');
+  assert.equal(firstInstallGranted.scanned, true);
+  assert.equal(firstInstallGranted.tracks.length, 3);
+
+  // 2. Fresh install where user denies permission -> returns denied cleanly without scanning
+  const firstInstallDenied = await runAutoStartupScan({
+    isNativeAndroid: true,
+    alreadyAutoPrompted: false,
+    checkPermissionStatus: async () => 'prompt',
+    requestPermissions: async () => 'denied',
+    scanLibrary: async () => {
+      scanCalls++;
+      return SAMPLE_TRACKS;
+    },
+  });
+  assert.equal(firstInstallDenied.didAutoPrompt, true);
+  assert.equal(firstInstallDenied.permissionStatus, 'denied');
+  assert.equal(firstInstallDenied.scanned, false);
+  assert.equal(firstInstallDenied.tracks.length, 0);
+  assert.equal(scanCalls, 1);
+
+  // 3. Subsequent launch after prior decline -> does NOT re-prompt automatically
+  let secondPromptCalls = 0;
+  const relaunchAfterDecline = await runAutoStartupScan({
+    isNativeAndroid: true,
+    alreadyAutoPrompted: true,
+    checkPermissionStatus: async () => 'prompt',
+    requestPermissions: async () => {
+      secondPromptCalls++;
+      return 'granted';
+    },
+    scanLibrary: async () => SAMPLE_TRACKS,
+  });
+  assert.equal(secondPromptCalls, 0);
+  assert.equal(relaunchAfterDecline.didAutoPrompt, false);
+  assert.equal(relaunchAfterDecline.scanned, false);
+});
+
+test('runForegroundRescan detects newly added audio files without duplicates and respects denied/scanning guards', async () => {
+  const newTrack: Track = {
+    ...SAMPLE_TRACKS[0],
+    id: 'ms-999',
+    uri: 'content://media/external/audio/media/999',
+    filePath: '/storage/emulated/0/Download/NewSong.mp3',
+    title: 'New Song',
+  };
+
+  // Rescan after user downloads a new song while already granted
+  const rescanGranted = await runForegroundRescan({
+    isNativeAndroid: true,
+    isScanning: false,
+    checkPermissionStatus: async () => 'granted',
+    scanLibrary: async () => [...SAMPLE_TRACKS, SAMPLE_TRACKS[1], newTrack],
+  });
+  assert.equal(rescanGranted.scanned, true);
+  assert.equal(rescanGranted.permissionStatus, 'granted');
+  assert.equal(rescanGranted.tracks?.length, 4);
+  assert.equal(rescanGranted.tracks?.some((t) => t.id === 'ms-999'), true);
+
+  // Guard: skips when already scanning
+  let scannedWhileBusy = false;
+  const busyRes = await runForegroundRescan({
+    isNativeAndroid: true,
+    isScanning: true,
+    checkPermissionStatus: async () => 'granted',
+    scanLibrary: async () => {
+      scannedWhileBusy = true;
+      return SAMPLE_TRACKS;
+    },
+  });
+  assert.equal(scannedWhileBusy, false);
+  assert.equal(busyRes.scanned, false);
+
+  // Guard: skips when denied
+  const deniedRes = await runForegroundRescan({
+    isNativeAndroid: true,
+    isScanning: false,
+    checkPermissionStatus: async () => 'denied',
+    scanLibrary: async () => SAMPLE_TRACKS,
+  });
+  assert.equal(deniedRes.permissionStatus, 'denied');
+  assert.equal(deniedRes.scanned, false);
+  assert.equal(deniedRes.tracks, null);
+});
+
