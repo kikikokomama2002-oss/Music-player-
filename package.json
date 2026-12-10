@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/musicLogic.test.ts src/utils/phase1Features.test.ts src/utils/phase2Features.test.ts src/utils/phase3Refinements.test.ts src/utils/navigationStack.test.ts",
+    "test": "tsx --test src/utils/musicLogic.test.ts src/utils/phase1Features.test.ts src/utils/phase2Features.test.ts src/utils/phase3Refinements.test.ts src/utils/navigationStack.test.ts src/utils/progressInterpolator.test.ts src/utils/scrollRise.test.ts src/utils/wrappedRecap.test.ts",
     "cap:sync": "npm run build && npx cap sync android",
     "android:apk": "npm run build && npx cap sync android && cd android && ./gradlew assembleDebug"
   },

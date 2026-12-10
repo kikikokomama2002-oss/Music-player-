@@ -5,6 +5,6 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#E4E4EA"
-        android:pathData="M6,6h2v12H6zm3.5,6l8.5,6V6z" />
+        android:fillColor="@color/widget_icon_primary"
+        android:pathData="M6.2,5.6C6.2,5.16 6.56,4.8 7,4.8C7.44,4.8 7.8,5.16 7.8,5.6V18.4C7.8,18.84 7.44,19.2 7,19.2C6.56,19.2 6.2,18.84 6.2,18.4V5.6ZM10.15,12.56C9.74,12.28 9.74,11.72 10.15,11.44L17.45,6.44C17.92,6.12 18.56,6.46 18.56,7.03V16.97C18.56,17.54 17.92,17.88 17.45,17.56L10.15,12.56Z" />
 </vector>

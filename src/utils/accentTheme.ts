@@ -16,9 +16,12 @@ export interface ResolvedAccentPalette {
   inkHex: string;
   contrastHex: string;
   rgbTuple: string;
+  accentP3: string;
+  hoverP3: string;
+  inkP3: string;
 }
 
-export const DEFAULT_ACCENT_PRESET_ID: AccentPresetId = 'amber-orange';
+export const DEFAULT_ACCENT_PRESET_ID: AccentPresetId = 'monochrome';
 export const DEFAULT_CUSTOM_ACCENT_HEX = '#0D9488';
 
 export const ACCENT_PRESETS: AccentPresetDefinition[] = [
@@ -171,6 +174,101 @@ function mixRgb(a: RgbColor, b: RgbColor, t: number): RgbColor {
   };
 }
 
+function srgbByteToLinear(c: number): number {
+  const s = c / 255;
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function linearToOklabComp(u: number): number {
+  const c = Math.max(0, Math.min(1, u));
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+}
+
+/**
+ * Maps an sRGB hex color into Display P3 CSS color notation.
+ * Chromatic accents gain modest wide-gamut saturation while preserving luminance;
+ * neutral/monochrome values remain exact sRGB hex so grays never shift tint.
+ */
+export function toDisplayP3Css(hex: string): string {
+  const safe = sanitizeHexColor(hex);
+  const { r, g, b } = hexToRgb(safe);
+  const spread = Math.max(r, g, b) - Math.min(r, g, b);
+  if (spread < 12) {
+    return safe;
+  }
+
+  const lr = srgbByteToLinear(r);
+  const lg = srgbByteToLinear(g);
+  const lb = srgbByteToLinear(b);
+
+  // Linear sRGB -> Linear Display P3 (D65)
+  const pr = 0.8224621 * lr + 0.1775380 * lg;
+  const pg = 0.0331941 * lr + 0.9668058 * lg;
+  const pb = 0.0170827 * lr + 0.0723974 * lg + 0.9105199 * lb;
+
+  // Luminance-preserving 10% chroma expansion inside Display P3
+  const lum = 0.2289746 * pr + 0.6917385 * pg + 0.0792869 * pb;
+  const boost = 1.1;
+  const br = lum + (pr - lum) * boost;
+  const bg = lum + (pg - lum) * boost;
+  const bb = lum + (pb - lum) * boost;
+
+  const dr = linearToOklabComp(br).toFixed(4);
+  const dg = linearToOklabComp(bg).toFixed(4);
+  const db = linearToOklabComp(bb).toFixed(4);
+  return `color(display-p3 ${dr} ${dg} ${db})`;
+}
+
+export function supportsDisplayP3(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(color-gamut: p3)').matches;
+}
+
+export function getDisplayPixelRatio(): number {
+  if (typeof window === 'undefined') return 1;
+  const dpr = window.devicePixelRatio;
+  if (!Number.isFinite(dpr) || dpr <= 0) return 1;
+  return Math.min(4, Math.max(1, dpr));
+}
+
+export function syncDisplayMetricsToDocument(): number {
+  const dpr = getDisplayPixelRatio();
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--dpr', dpr.toFixed(3).replace(/\.?0+$/, ''));
+  }
+  return dpr;
+}
+
+export function observeDisplayMetrics(): () => void {
+  syncDisplayMetricsToDocument();
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+
+  let cleanupMq: (() => void) | null = null;
+  const bindForCurrentDpr = () => {
+    cleanupMq?.();
+    const dpr = syncDisplayMetricsToDocument();
+    const mq = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    const onChange = () => bindForCurrentDpr();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange, { once: true });
+      cleanupMq = () => mq.removeEventListener('change', onChange);
+    } else {
+      cleanupMq = null;
+    }
+  };
+
+  bindForCurrentDpr();
+  window.addEventListener('resize', syncDisplayMetricsToDocument, { passive: true });
+  return () => {
+    cleanupMq?.();
+    window.removeEventListener('resize', syncDisplayMetricsToDocument);
+  };
+}
+
 export function relativeLuminance(hex: string): number {
   const { r, g, b } = hexToRgb(hex);
   const toLinear = (c: number) => {
@@ -298,6 +396,48 @@ export function resolveAccentPalette(
     inkHex,
     contrastHex,
     rgbTuple: `${r}, ${g}, ${b}`,
+    accentP3: toDisplayP3Css(fillHex),
+    hoverP3: toDisplayP3Css(hoverHex),
+    inkP3: toDisplayP3Css(inkHex),
+  };
+}
+
+export interface WidgetAppearancePayload {
+  themePreference: 'system' | 'dark' | 'light';
+  accentHex: string;
+  accentInkHex: string;
+  accentContrastHex: string;
+}
+
+export function resolveWidgetAppearancePayload(
+  themePreference: 'system' | 'dark' | 'light',
+  effectiveTheme: ThemeMode,
+  presetId: AccentPresetId = DEFAULT_ACCENT_PRESET_ID,
+  customHex: string = DEFAULT_CUSTOM_ACCENT_HEX
+): WidgetAppearancePayload {
+  const safePref: 'system' | 'dark' | 'light' =
+    themePreference === 'dark' || themePreference === 'light'
+      ? themePreference
+      : 'system';
+  const sanitized = sanitizeAccentSettings(presetId, customHex);
+  if (safePref === 'system' && sanitized.accentPresetId === 'monochrome') {
+    return {
+      themePreference: 'system',
+      accentHex: '',
+      accentInkHex: '',
+      accentContrastHex: '',
+    };
+  }
+  const palette = resolveAccentPalette(
+    sanitized.accentPresetId,
+    sanitized.customAccentHex,
+    effectiveTheme
+  );
+  return {
+    themePreference: safePref,
+    accentHex: palette.accentHex,
+    accentInkHex: palette.inkHex,
+    accentContrastHex: palette.contrastHex,
   };
 }
 
@@ -309,11 +449,21 @@ export function applyAccentThemeToDocument(
   const palette = resolveAccentPalette(presetId, customHex, themeMode);
   if (typeof document !== 'undefined') {
     const rootStyle = document.documentElement.style;
-    rootStyle.setProperty('--accent', palette.accentHex);
-    rootStyle.setProperty('--accent-hover', palette.hoverHex);
-    rootStyle.setProperty('--accent-ink', palette.inkHex);
+    // Clear direct inline overrides so CSS @media (color-gamut: p3) selects P3 vs sRGB seamlessly
+    rootStyle.removeProperty('--accent');
+    rootStyle.removeProperty('--accent-hover');
+    rootStyle.removeProperty('--accent-ink');
+
+    rootStyle.setProperty('--accent-srgb', palette.accentHex);
+    rootStyle.setProperty('--accent-hover-srgb', palette.hoverHex);
+    rootStyle.setProperty('--accent-ink-srgb', palette.inkHex);
+    rootStyle.setProperty('--accent-p3', palette.accentP3);
+    rootStyle.setProperty('--accent-hover-p3', palette.hoverP3);
+    rootStyle.setProperty('--accent-ink-p3', palette.inkP3);
     rootStyle.setProperty('--accent-contrast', palette.contrastHex);
     rootStyle.setProperty('--accent-rgb', palette.rgbTuple);
+
+    syncDisplayMetricsToDocument();
   }
   return palette;
 }

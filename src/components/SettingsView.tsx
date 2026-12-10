@@ -61,6 +61,8 @@ import {
 } from '../utils/headsetControls';
 import { formatFileSize } from '../utils/musicLogic';
 import { sanitizeReplayGainSettings } from '../utils/replayGain';
+import { DisplayPerformancePanel } from './DisplayPerformancePanel';
+import { ScrollRise } from './ScrollRise';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -226,7 +228,7 @@ export function SettingsView({
 
   return (
     <div className="px-4 sm:px-8 py-6 space-y-6 max-w-4xl">
-      <header className="pb-4 border-b border-black/[0.06] dark:border-white/[0.06]">
+      <header className="pb-4 border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06]">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-[#111114] dark:text-[#F4F4F7]">
           Settings
         </h1>
@@ -237,7 +239,8 @@ export function SettingsView({
       </header>
 
       {/* Appearance & Theme Colors */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-5">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Palette className="w-4 h-4 text-[var(--accent-ink)]" />
@@ -282,7 +285,7 @@ export function SettingsView({
                   type="button"
                   onClick={() => onUpdateSettings({ themePreference: opt.id })}
                   aria-pressed={active}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors ${
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border hairline-border text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors ${
                     active
                       ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.11)] text-[var(--accent-ink)]'
                       : 'border-black/[0.08] dark:border-white/[0.08] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7]'
@@ -296,7 +299,7 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="pt-2 border-t border-black/[0.05] dark:border-white/[0.05] space-y-3">
+        <div className="pt-2 border-t hairline-border-t border-black/[0.05] dark:border-white/[0.05] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-sm font-medium text-[#111114] dark:text-[#F4F4F7]">
@@ -326,7 +329,7 @@ export function SettingsView({
                   aria-checked={isSelected}
                   data-accent-preset={preset.id}
                   onClick={() => onUpdateSettings({ accentPresetId: preset.id })}
-                  className={`min-h-[46px] px-3 py-2 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
+                  className={`min-h-[46px] px-3 py-2 rounded-xl border hairline-border text-left flex items-center gap-2.5 transition-[background-color,border-color] ${
                     isSelected
                       ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.11)] shadow-xs'
                       : 'border-black/[0.08] dark:border-white/[0.08] bg-[#F7F7FA] dark:bg-[#0D0D11] hover:border-black/20 dark:hover:border-white/20'
@@ -355,7 +358,7 @@ export function SettingsView({
           </div>
 
           {/* Custom Accent Color Picker */}
-          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <label
                 htmlFor="custom-accent-color-picker"
@@ -376,7 +379,7 @@ export function SettingsView({
                     customAccentHex: clean,
                   });
                 }}
-                className="w-8 h-8 rounded-lg border border-black/15 dark:border-white/20 bg-transparent cursor-pointer p-0.5"
+                className="w-8 h-8 rounded-lg border hairline-border border-black/15 dark:border-white/20 bg-transparent cursor-pointer p-0.5"
               />
               {activeAccentId === 'custom' && (
                 <span className="text-[11px] font-semibold text-[var(--accent-ink)]">
@@ -406,7 +409,7 @@ export function SettingsView({
                 }}
                 placeholder="#0D9488"
                 maxLength={7}
-                className="w-28 h-8 px-2.5 rounded-lg bg-white dark:bg-[#16161B] border border-black/[0.08] dark:border-white/[0.1] font-mono text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+                className="w-28 h-8 px-2.5 rounded-lg bg-white dark:bg-[#16161B] border hairline-border border-black/[0.08] dark:border-white/[0.1] font-mono text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
               />
               <button
                 type="button"
@@ -421,7 +424,7 @@ export function SettingsView({
                 className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors ${
                   activeAccentId === 'custom'
                     ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                    : 'bg-white dark:bg-[#16161B] border border-black/[0.08] dark:border-white/[0.1] text-[#111114] dark:text-[#F4F4F7]'
+                    : 'bg-white dark:bg-[#16161B] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-[#111114] dark:text-[#F4F4F7]'
                 }`}
               >
                 Use Custom
@@ -429,10 +432,12 @@ export function SettingsView({
             </div>
           </div>
         </div>
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* Playback */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-2">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-2">
         <div className="flex items-center gap-2.5 pb-2">
           <Volume2 className="w-4 h-4 text-[var(--accent-ink)]" />
           <h2 className="text-base font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -440,7 +445,7 @@ export function SettingsView({
           </h2>
         </div>
 
-        <div className="divide-y divide-black/[0.05] dark:divide-white/[0.05]">
+        <div className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.05]">
           <ToggleRow
             id="setting-gapless"
             label="Gapless Playback"
@@ -477,7 +482,7 @@ export function SettingsView({
                 calls.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] shrink-0 self-start sm:self-auto">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] shrink-0 self-start sm:self-auto">
               {(
                 [
                   { id: 'pause', label: 'Pause' },
@@ -510,7 +515,7 @@ export function SettingsView({
                 Applied across sessions and adjustable anytime from Now Playing.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] shrink-0 self-start sm:self-auto">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] shrink-0 self-start sm:self-auto">
               {[0.75, 1, 1.25, 1.5, 2].map((sp) => (
                 <button
                   key={sp}
@@ -572,7 +577,7 @@ export function SettingsView({
             </div>
 
             {crossfade.enabled && (
-              <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] space-y-3">
+              <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-medium text-[#111114] dark:text-[#F4F4F7]">
                     Crossfade Duration
@@ -633,7 +638,7 @@ export function SettingsView({
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-white dark:bg-[#16161B] border border-black/[0.05] dark:border-white/[0.06]">
+                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-white dark:bg-[#16161B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
                     {(
                       [
                         { id: 'equal-power', label: 'Equal-Power' },
@@ -659,10 +664,12 @@ export function SettingsView({
             )}
           </div>
         </div>
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* ReplayGain / Volume Normalization */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
         <div className="flex items-center gap-2.5">
           <Radio className="w-4 h-4 text-[var(--accent-ink)]" />
           <div>
@@ -676,7 +683,7 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="divide-y divide-black/[0.05] dark:divide-white/[0.05]">
+        <div className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.05]">
           <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-sm font-medium text-[#111114] dark:text-[#F4F4F7]">
@@ -687,7 +694,7 @@ export function SettingsView({
                 across an album.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] shrink-0 self-start sm:self-auto">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] shrink-0 self-start sm:self-auto">
               {(
                 [
                   { id: 'off', label: 'Off' },
@@ -783,7 +790,7 @@ export function SettingsView({
               }
             />
             {replayGain.fallbackEstimationEnabled && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06]">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
                 <span className="text-xs text-[#5C5C66] dark:text-[#9A9AA6]">
                   Fallback Reference Target
                 </span>
@@ -814,10 +821,12 @@ export function SettingsView({
             )}
           </div>
         </div>
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* Headphone & Bluetooth Controls */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
         <div className="flex items-center gap-2.5">
           <Headphones className="w-4 h-4 text-[var(--accent-ink)]" />
           <div>
@@ -845,7 +854,7 @@ export function SettingsView({
           ).map((slot) => (
             <div
               key={slot.key}
-              className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] space-y-1.5"
+              className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] space-y-1.5"
             >
               <label
                 htmlFor={`headset-${slot.key}`}
@@ -864,7 +873,7 @@ export function SettingsView({
                     },
                   })
                 }
-                className="w-full h-9 px-2.5 rounded-lg bg-white dark:bg-[#16161B] border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
+                className="w-full h-9 px-2.5 rounded-lg bg-white dark:bg-[#16161B] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
               >
                 {VALID_HEADSET_ACTIONS.map((act) => (
                   <option key={act} value={act}>
@@ -911,7 +920,7 @@ export function SettingsView({
           />
         </div>
 
-        <div className="divide-y divide-black/[0.05] dark:divide-white/[0.05]">
+        <div className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.05]">
           <ToggleRow
             id="setting-headset-disconnect"
             label="Pause on Audio Output Disconnect"
@@ -943,16 +952,18 @@ export function SettingsView({
           />
         </div>
 
-        <p className="text-[11px] text-[#5C5C66] dark:text-[#9A9AA6] leading-relaxed p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06]">
+        <p className="text-[11px] text-[#5C5C66] dark:text-[#9A9AA6] leading-relaxed p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
           Hardware note: Wired inline buttons and headsets that forward standard
           MEDIA_PLAY_PAUSE key events trigger single/double/triple tap and long
           press actions. Some Bluetooth earbuds intercept multi-taps in firmware
           before sending Android AVRCP events.
         </p>
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* Android Home Screen Widgets */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-3">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-3">
         <div className="flex items-center gap-2.5">
           <LayoutGrid className="w-4 h-4 text-[var(--accent-ink)]" />
           <div>
@@ -966,7 +977,7 @@ export function SettingsView({
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] space-y-1">
+          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] space-y-1">
             <p className="font-semibold text-[#111114] dark:text-[#F4F4F7]">
               Cadence Compact Widget (3×1)
             </p>
@@ -975,7 +986,7 @@ export function SettingsView({
               Next buttons with 1-tap launch into the player.
             </p>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] space-y-1">
+          <div className="p-3.5 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] space-y-1">
             <p className="font-semibold text-[#111114] dark:text-[#F4F4F7]">
               Cadence Studio Expanded (4×2)
             </p>
@@ -985,10 +996,17 @@ export function SettingsView({
             </p>
           </div>
         </div>
-      </section>
+        </section>
+      </ScrollRise>
+
+      {/* Display & Frame Performance (Phase D) */}
+      <ScrollRise>
+        <DisplayPerformancePanel isNativeAndroid={isNativeAndroid} />
+      </ScrollRise>
 
       {/* Library & Folders */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Disc3 className="w-4 h-4 text-[var(--accent-ink)]" />
@@ -1002,7 +1020,7 @@ export function SettingsView({
               type="button"
               onClick={onRescanLibrary}
               disabled={isScanning}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`}
@@ -1023,7 +1041,7 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="divide-y divide-black/[0.05] dark:divide-white/[0.05]">
+        <div className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.05]">
           <ToggleRow
             id="setting-load-artwork"
             label="Load Embedded Album Artwork"
@@ -1051,7 +1069,7 @@ export function SettingsView({
                     sortDirection
                   )
                 }
-                className="h-9 px-3 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
+                className="h-9 px-3 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
               >
                 <option value="title">Title</option>
                 <option value="artist">Artist</option>
@@ -1060,7 +1078,7 @@ export function SettingsView({
                 <option value="dateAdded">Date Added</option>
               </select>
 
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06]">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
                 {(['asc', 'desc'] as SortDirection[]).map((dir) => (
                   <button
                     key={dir}
@@ -1104,7 +1122,7 @@ export function SettingsView({
               }}
               placeholder="Folder name or path (e.g. Ringtones)"
               aria-label="Folder path to exclude"
-              className="flex-1 h-9 px-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.08] dark:border-white/[0.1] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+              className="flex-1 h-9 px-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
             />
             <button
               type="button"
@@ -1121,7 +1139,7 @@ export function SettingsView({
               {settings.excludedFolders.map((folder) => (
                 <li
                   key={folder}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.06] dark:border-white/[0.06] text-xs font-mono"
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.06] dark:border-white/[0.06] text-xs font-mono"
                 >
                   <span className="truncate">{folder}</span>
                   <button
@@ -1150,7 +1168,7 @@ export function SettingsView({
                       key={df.path}
                       type="button"
                       onClick={() => handleToggleExcludedFolder(df.path)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-colors ${
+                      className={`px-2.5 py-1.5 rounded-lg border hairline-border text-xs font-mono transition-colors ${
                         excluded
                           ? 'border-[var(--accent)] text-[var(--accent-ink)] bg-[rgba(var(--accent-rgb),0.1)]'
                           : 'border-black/[0.08] dark:border-white/[0.08] text-[#5C5C66] dark:text-[#9A9AA6]'
@@ -1164,10 +1182,12 @@ export function SettingsView({
             </div>
           )}
         </div>
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* Lyrics */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-2">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-2">
         <div className="flex items-center gap-2.5 pb-2">
           <FileText className="w-4 h-4 text-[var(--accent-ink)]" />
           <h2 className="text-base font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -1175,7 +1195,7 @@ export function SettingsView({
           </h2>
         </div>
 
-        <div className="divide-y divide-black/[0.05] dark:divide-white/[0.05]">
+        <div className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.05]">
           <ToggleRow
             id="setting-synced-lyrics"
             label="Synchronized LRC Lyrics"
@@ -1201,7 +1221,7 @@ export function SettingsView({
                 Adjust readability inside the Now Playing lyrics sheet.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06] self-start sm:self-auto">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06] self-start sm:self-auto">
               {(
                 [
                   { id: 'sm', label: 'Small' },
@@ -1250,7 +1270,7 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={() => setConfirmClearLyrics(false)}
-                  className="px-3 py-1.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] text-xs"
+                  className="px-3 py-1.5 rounded-lg border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs"
                 >
                   Cancel
                 </button>
@@ -1260,17 +1280,19 @@ export function SettingsView({
                 type="button"
                 disabled={storageStats.customLyricsCount === 0}
                 onClick={() => setConfirmClearLyrics(true)}
-                className="px-3 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] disabled:opacity-40"
+                className="px-3 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] disabled:opacity-40"
               >
                 Clear Custom Lyrics
               </button>
             )}
           </div>
         </div>
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* Audio DSP */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="w-4 h-4 text-[var(--accent-ink)]" />
@@ -1293,10 +1315,12 @@ export function SettingsView({
           <SlidersHorizontal className="w-3.5 h-3.5" />
           <span>Open Equalizer</span>
         </button>
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* Library Maintenance & Duplicate Finder */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -1314,7 +1338,7 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={onRestoreHiddenTracks}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
               >
                 <Eye className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                 <span>Restore Hidden ({hiddenTrackCount})</span>
@@ -1330,10 +1354,12 @@ export function SettingsView({
             </button>
           </div>
         </div>
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* Full Backup & Restore */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
         <input
           ref={backupInputRef}
           type="file"
@@ -1351,7 +1377,7 @@ export function SettingsView({
               </h2>
             </div>
             <p className="text-xs text-[#5C5C66] dark:text-[#9A9AA6]">
-              Export or restore your offline playlists, favorites, bookmarks, listening statistics, play counts, named queues, pinned folders, smart playlist rules, and settings as a portable JSON file (no audio binaries included).
+              Export or restore your offline playlists, favorites, bookmarks, listening statistics, play counts, named queues, pinned folders, and settings as a portable JSON file (no audio binaries included).
             </p>
           </div>
 
@@ -1371,7 +1397,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => backupInputRef.current?.click()}
-              className="min-h-[38px] px-4 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#F5F5F7] dark:bg-[#09090B] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
+              className="min-h-[38px] px-4 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] bg-[#F5F5F7] dark:bg-[#09090B] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>Restore Backup</span>
@@ -1382,7 +1408,7 @@ export function SettingsView({
         {backupError && (
           <div
             role="alert"
-            className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2"
+            className="p-3 rounded-xl bg-red-500/10 border hairline-border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2"
           >
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{backupError}</span>
@@ -1390,7 +1416,7 @@ export function SettingsView({
         )}
 
         {pendingBackupPreview && (
-          <div className="p-4 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-[rgba(var(--accent-rgb),0.35)] space-y-3">
+          <div className="p-4 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-[rgba(var(--accent-rgb),0.35)] space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -1411,31 +1437,31 @@ export function SettingsView({
             </div>
 
             <dl className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border border-black/[0.05] dark:border-white/[0.06]">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
                 <dt className="text-[10px] text-[#8A8A94]">Playlists / Favorites</dt>
                 <dd className="font-mono font-semibold mt-0.5">
                   {pendingBackupPreview.preview.playlistCount} / {pendingBackupPreview.preview.favoriteCount}
                 </dd>
               </div>
-              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border border-black/[0.05] dark:border-white/[0.06]">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
                 <dt className="text-[10px] text-[#8A8A94]">Queues / Folders</dt>
                 <dd className="font-mono font-semibold mt-0.5">
                   {pendingBackupPreview.preview.queueCount} / {pendingBackupPreview.preview.pinnedFolderCount}
                 </dd>
               </div>
-              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border border-black/[0.05] dark:border-white/[0.06]">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
                 <dt className="text-[10px] text-[#8A8A94]">Bookmarks</dt>
                 <dd className="font-mono font-semibold mt-0.5">
                   {pendingBackupPreview.preview.bookmarkCount}
                 </dd>
               </div>
-              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border border-black/[0.05] dark:border-white/[0.06]">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
                 <dt className="text-[10px] text-[#8A8A94]">Matched Tracks</dt>
                 <dd className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
                   {pendingBackupPreview.preview.matchedTrackCount}
                 </dd>
               </div>
-              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border border-black/[0.05] dark:border-white/[0.06]">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-[#16161B] border hairline-border border-black/[0.05] dark:border-white/[0.06]">
                 <dt className="text-[10px] text-[#8A8A94]">Missing Tracks</dt>
                 <dd className="font-mono font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
                   {pendingBackupPreview.preview.missingTrackCount}
@@ -1469,17 +1495,19 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={onCancelRestoreBackup}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6]"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6]"
               >
                 Cancel
               </button>
             </div>
           </div>
         )}
-      </section>
+        </section>
+      </ScrollRise>
 
       {/* Storage & Privacy */}
-      <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
+      <ScrollRise>
+        <section className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4">
         <div className="flex items-center gap-2.5">
           <HardDrive className="w-4 h-4 text-[var(--accent-ink)]" />
           <h2 className="text-base font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -1488,25 +1516,25 @@ export function SettingsView({
         </div>
 
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.05]">
+          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.05]">
             <dt className="text-[#5C5C66] dark:text-[#9A9AA6]">Library Audio</dt>
             <dd className="font-mono font-semibold text-sm mt-1">
               {formatFileSize(storageStats.audioBytes)}
             </dd>
           </div>
-          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.05]">
+          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.05]">
             <dt className="text-[#5C5C66] dark:text-[#9A9AA6]">Artwork Cache</dt>
             <dd className="font-mono font-semibold text-sm mt-1">
               {formatFileSize(storageStats.artworkBytes)}
             </dd>
           </div>
-          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.05]">
+          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.05]">
             <dt className="text-[#5C5C66] dark:text-[#9A9AA6]">Indexed Tracks</dt>
             <dd className="font-mono font-semibold text-sm mt-1">
               {storageStats.trackCount}
             </dd>
           </div>
-          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.05]">
+          <div className="p-3 rounded-xl bg-[#F5F5F7] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.05]">
             <dt className="text-[#5C5C66] dark:text-[#9A9AA6]">App Version</dt>
             <dd className="font-mono font-semibold text-sm mt-1">v1.0.0</dd>
           </div>
@@ -1521,7 +1549,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={onClearArtworkCache}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium inline-flex items-center gap-1.5"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium inline-flex items-center gap-1.5"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Clear Artwork Cache</span>
@@ -1543,7 +1571,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() => setConfirmClearWeb(false)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs"
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs"
                   >
                     Cancel
                   </button>
@@ -1552,14 +1580,15 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={() => setConfirmClearWeb(true)}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-red-300 dark:border-red-500/30 text-red-600 dark:text-red-400 text-xs font-medium"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl border hairline-border border-red-300 dark:border-red-500/30 text-red-600 dark:text-red-400 text-xs font-medium"
                 >
                   Clear Imported Browser Files
                 </button>
               ))}
           </div>
         </div>
-      </section>
+        </section>
+      </ScrollRise>
     </div>
   );
 }

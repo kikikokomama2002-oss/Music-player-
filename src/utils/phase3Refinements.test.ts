@@ -14,10 +14,21 @@ import {
 import {
   canStartVerticalSwipe,
   computeDampedPullOffset,
+  computeHorizontalDragOffset,
+  evaluateHorizontalSwipeMove,
   evaluateVerticalSwipeMove,
+  getMainSectionIndexForView,
+  getNavEntryScrollKey,
   isInteractiveElementTag,
+  resolveMainSwipeTargetView,
+  resolveSectionTransitionDirection,
+  shouldCommitHorizontalSwipe,
   shouldCommitSwipe,
 } from './swipeNavigation';
+import {
+  buildTrackSearchSuggestions,
+  computeTrackScrollTargetTop,
+} from './searchSuggestions';
 import {
   computeAutoScrollDurationMs,
   computeLyricsTargetScrollTop,
@@ -133,7 +144,15 @@ test('accentTheme: custom hex inputs sanitize and meet >= 4.5 contrast even on e
   }
 });
 
-test('accentTheme: invalid preset IDs fall back to default preset and default custom hex', () => {
+test('accentTheme: defaults to monochrome on fresh install while preserving stored user selections', () => {
+  assert.equal(DEFAULT_ACCENT_PRESET_ID, 'monochrome');
+
+  const fresh = sanitizeAccentSettings(undefined, undefined);
+  assert.equal(fresh.accentPresetId, 'monochrome');
+
+  const existingAmber = sanitizeAccentSettings('amber-orange', '#E85D3F');
+  assert.equal(existingAmber.accentPresetId, 'amber-orange');
+
   const safe = sanitizeAccentSettings('unknown-preset', 'bad-hex');
   assert.equal(safe.accentPresetId, DEFAULT_ACCENT_PRESET_ID);
   assert.equal(safe.customAccentHex, DEFAULT_CUSTOM_ACCENT_HEX);
@@ -333,4 +352,204 @@ test('backupRestore: preserves and sanitizes accent theme customization across e
   );
   assert.equal(restored.nextState.settings.accentPresetId, 'electric-teal');
   assert.equal(restored.nextState.settings.customAccentHex, '#1D4ED8');
+});
+
+test('swipeNavigation: resolves main-page horizontal targets with boundary clamping and preferred library view', () => {
+  assert.equal(getMainSectionIndexForView('home'), 0);
+  assert.equal(getMainSectionIndexForView('tracks'), 1);
+  assert.equal(getMainSectionIndexForView('albums'), 1);
+  assert.equal(getMainSectionIndexForView('playlists'), 2);
+  assert.equal(getMainSectionIndexForView('eq'), 3);
+  assert.equal(getMainSectionIndexForView('settings'), 4);
+  assert.equal(getMainSectionIndexForView('stats'), -1);
+
+  assert.equal(resolveMainSwipeTargetView('home', 'right', 'tracks'), null);
+  assert.equal(resolveMainSwipeTargetView('home', 'left', 'tracks'), 'tracks');
+  assert.equal(resolveMainSwipeTargetView('home', 'left', 'albums'), 'albums');
+  assert.equal(resolveMainSwipeTargetView('albums', 'left', 'albums'), 'playlists');
+  assert.equal(resolveMainSwipeTargetView('albums', 'right', 'albums'), 'home');
+  assert.equal(resolveMainSwipeTargetView('playlists', 'left', 'albums'), 'eq');
+  assert.equal(resolveMainSwipeTargetView('playlists', 'right', 'albums'), 'albums');
+  assert.equal(resolveMainSwipeTargetView('eq', 'left'), 'settings');
+  assert.equal(resolveMainSwipeTargetView('settings', 'left'), null);
+  assert.equal(resolveMainSwipeTargetView('settings', 'right'), 'eq');
+  assert.equal(resolveMainSwipeTargetView('album-detail', 'left'), null);
+
+  assert.equal(evaluateHorizontalSwipeMove({ deltaX: 5, deltaY: 3 }), 'pending');
+  assert.equal(evaluateHorizontalSwipeMove({ deltaX: 8, deltaY: 22 }), 'cancel');
+  assert.equal(evaluateHorizontalSwipeMove({ deltaX: -28, deltaY: 6 }), 'horizontal');
+
+  assert.equal(
+    shouldCommitHorizontalSwipe({ deltaX: -70, velocityPxPerMs: -0.2 }),
+    'left'
+  );
+  assert.equal(
+    shouldCommitHorizontalSwipe({ deltaX: 70, velocityPxPerMs: 0.2 }),
+    'right'
+  );
+  assert.equal(
+    shouldCommitHorizontalSwipe({ deltaX: -36, velocityPxPerMs: -0.55 }),
+    'left'
+  );
+  assert.equal(
+    shouldCommitHorizontalSwipe({ deltaX: 25, velocityPxPerMs: 0.1 }),
+    null
+  );
+});
+
+test('searchSuggestions: ranks exact/prefix matches, deduplicates tracks, and computes virtualized scroll target', () => {
+  const catalog: Track[] = [
+    ...TEST_TRACKS,
+    {
+      ...TEST_TRACKS[0],
+      id: 'trk-2',
+      filePath: '/Music/02.flac',
+      uri: 'file:///music/02.flac',
+      title: 'Dawn Echo',
+      artist: 'Night Studio Collective',
+      album: 'Late Hours',
+    },
+    {
+      ...TEST_TRACKS[0],
+      id: 'trk-dup-path',
+      filePath: '/Music/01.flac',
+      uri: 'file:///music/01.flac',
+      title: 'Night Studio Duplicate Path',
+    },
+    {
+      ...TEST_TRACKS[0],
+      id: 'trk-3',
+      filePath: '/Music/03.flac',
+      uri: 'file:///music/03.flac',
+      title: 'Morning Light',
+      artist: 'Kaito',
+      album: 'Night Album',
+    },
+  ];
+
+  assert.deepEqual(buildTrackSearchSuggestions(catalog, '   '), []);
+
+  const suggestions = buildTrackSearchSuggestions(catalog, 'night');
+  assert.equal(suggestions.length, 3);
+  assert.equal(suggestions[0].track.id, 'trk-1');
+  assert.equal(suggestions[0].matchedField, 'title');
+  assert.equal(suggestions[1].track.id, 'trk-2');
+  assert.equal(suggestions[1].matchedField, 'artist');
+  assert.equal(suggestions[2].track.id, 'trk-3');
+  assert.equal(suggestions[2].matchedField, 'album');
+
+  assert.equal(
+    computeTrackScrollTargetTop({
+      trackIndex: 60,
+      rowHeightPx: 62,
+      listOffsetTop: 220,
+      viewportHeight: 800,
+    }),
+    3651
+  );
+  assert.equal(
+    computeTrackScrollTargetTop({
+      trackIndex: 0,
+      rowHeightPx: 62,
+      listOffsetTop: 0,
+      viewportHeight: 800,
+    }),
+    0
+  );
+});
+
+test('swipeNavigation: resolves section transition directions, full-width drag offsets, and scroll keys', () => {
+  assert.equal(resolveSectionTransitionDirection('home', 'tracks'), 'left');
+  assert.equal(resolveSectionTransitionDirection('tracks', 'playlists'), 'left');
+  assert.equal(resolveSectionTransitionDirection('settings', 'eq'), 'right');
+  assert.equal(resolveSectionTransitionDirection('playlists', 'home'), 'right');
+  assert.equal(resolveSectionTransitionDirection('tracks', 'albums'), 'left');
+  assert.equal(resolveSectionTransitionDirection('favorites', 'tracks'), 'right');
+  assert.equal(resolveSectionTransitionDirection('home', 'home'), null);
+  assert.equal(resolveSectionTransitionDirection('home', 'album-detail'), null);
+
+  assert.equal(
+    computeHorizontalDragOffset({
+      deltaX: -185,
+      canSwipeLeft: true,
+      canSwipeRight: false,
+      maxDragPx: 390,
+      fullWidthDrag: true,
+    }),
+    -185
+  );
+  assert.equal(
+    computeHorizontalDragOffset({
+      deltaX: -500,
+      canSwipeLeft: true,
+      canSwipeRight: true,
+      maxDragPx: 390,
+      fullWidthDrag: true,
+    }),
+    -390
+  );
+  assert.equal(
+    computeHorizontalDragOffset({
+      deltaX: 120,
+      canSwipeLeft: true,
+      canSwipeRight: false,
+      maxDragPx: 390,
+      fullWidthDrag: true,
+    }),
+    19
+  );
+  assert.equal(
+    computeHorizontalDragOffset({
+      deltaX: -300,
+      canSwipeLeft: false,
+      canSwipeRight: true,
+      maxDragPx: 390,
+      fullWidthDrag: true,
+    }),
+    -22
+  );
+
+  assert.equal(getNavEntryScrollKey({ view: 'home' }), 'home');
+  assert.equal(
+    getNavEntryScrollKey({ view: 'playlists', playlistId: 'pl-1' }),
+    'playlists:pl-1'
+  );
+  assert.equal(
+    getNavEntryScrollKey({ view: 'album-detail', albumId: 'alb-9' }),
+    'album-detail:alb-9'
+  );
+});
+
+test('accentTheme: resolves Android widget appearance payload cleanly for system monochrome and explicit accents', async () => {
+  const { resolveAccentPalette, resolveWidgetAppearancePayload } = await import('./accentTheme');
+
+  const sysMono = resolveWidgetAppearancePayload('system', 'dark', 'monochrome', '#000000');
+  assert.deepEqual(sysMono, {
+    themePreference: 'system',
+    accentHex: '',
+    accentInkHex: '',
+    accentContrastHex: '',
+  });
+
+  const expectedDarkTeal = resolveAccentPalette('electric-teal', '#0D9488', 'dark');
+  const explicitDarkTeal = resolveWidgetAppearancePayload(
+    'dark',
+    'dark',
+    'electric-teal',
+    '#0D9488'
+  );
+  assert.equal(explicitDarkTeal.themePreference, 'dark');
+  assert.equal(explicitDarkTeal.accentHex, expectedDarkTeal.accentHex);
+  assert.equal(explicitDarkTeal.accentInkHex, expectedDarkTeal.inkHex);
+  assert.equal(explicitDarkTeal.accentContrastHex, expectedDarkTeal.contrastHex);
+
+  const explicitLightMono = resolveWidgetAppearancePayload(
+    'light',
+    'light',
+    'monochrome',
+    '#000000'
+  );
+  assert.equal(explicitLightMono.themePreference, 'light');
+  assert.equal(explicitLightMono.accentHex, '#18181B');
+  assert.equal(explicitLightMono.accentContrastHex, '#FFFFFF');
 });

@@ -29,6 +29,7 @@ export function TrackDetailsModal({
   onEditTags,
 }: TrackDetailsModalProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+
   const swipe = useSwipeDownDismiss({
     enabled: Boolean(track),
     onDismiss: onClose,
@@ -52,7 +53,7 @@ export function TrackDetailsModal({
 
   if (!track) return null;
 
-  const bitrate = estimateBitrateKbps(
+  const effectiveBitrate = estimateBitrateKbps(
     track.sizeBytes,
     track.durationSec,
     track.bitrateKbps
@@ -75,12 +76,12 @@ export function TrackDetailsModal({
     },
     { label: 'Duration', value: formatTimecode(track.durationSec) },
     {
-      label: 'Format',
+      label: 'Codec / Format',
       value: `${track.formatLabel} (${track.mimeType || 'audio'})`,
     },
     {
       label: 'Bitrate',
-      value: bitrate > 0 ? `${bitrate} kbps` : 'Unknown',
+      value: effectiveBitrate > 0 ? `${effectiveBitrate} kbps` : 'Unavailable',
     },
     { label: 'File Size', value: formatFileSize(track.sizeBytes) },
     {
@@ -150,7 +151,7 @@ export function TrackDetailsModal({
             ? 'none'
             : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease',
         }}
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.08] dark:border-white/[0.1] p-6 pt-3 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y"
+        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.08] dark:border-white/[0.1] p-6 pt-3 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y"
       >
         <div
           data-drag-handle="true"
@@ -174,7 +175,7 @@ export function TrackDetailsModal({
             />
             <div className="min-w-0">
               <h2 className="text-base font-bold text-[#111114] dark:text-[#F4F4F7] truncate">
-                Track Info
+                Track Details
               </h2>
               <p className="text-xs text-[#5C5C66] dark:text-[#9A9AA6] truncate">
                 {track.title}
@@ -191,7 +192,7 @@ export function TrackDetailsModal({
           </button>
         </div>
 
-        <dl className="divide-y divide-black/[0.05] dark:divide-white/[0.06] text-xs">
+        <dl className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.06] text-xs">
           {rows.map((r) => (
             <div
               key={r.label}
@@ -216,7 +217,7 @@ export function TrackDetailsModal({
                   onClose();
                   onEditTags(track);
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
               >
                 <Tag className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                 <span>Edit Tags</span>
@@ -225,7 +226,7 @@ export function TrackDetailsModal({
             <button
               type="button"
               onClick={() => onSelectCustomCover(track)}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
             >
               <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span>Custom Cover</span>
@@ -233,7 +234,7 @@ export function TrackDetailsModal({
             <button
               type="button"
               onClick={() => onAssociateLyricsFile(track)}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Load .LRC</span>
@@ -244,7 +245,7 @@ export function TrackDetailsModal({
             <button
               type="button"
               onClick={() => onShare(track)}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>Share</span>

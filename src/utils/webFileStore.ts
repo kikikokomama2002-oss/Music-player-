@@ -11,11 +11,13 @@ import { hashAudioSampleBytes } from './duplicateFinder';
 import { deriveMetadataFromFilename, estimateBitrateKbps } from './musicLogic';
 
 const DB_NAME = 'cadence_studio_offline_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_TRACKS = 'tracks';
 const STORE_LYRICS = 'lyrics';
 const STORE_ARTWORK = 'artwork';
 const STORE_TRACK_LYRICS = 'track_lyrics';
+const STORE_WAVEFORMS = 'waveforms';
+const STORE_TRACK_ANALYSIS = 'track_analysis';
 
 interface StoredWebTrackRecord {
   id: string;
@@ -108,6 +110,12 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_TRACK_LYRICS)) {
         db.createObjectStore(STORE_TRACK_LYRICS, { keyPath: 'trackId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_WAVEFORMS)) {
+        db.createObjectStore(STORE_WAVEFORMS, { keyPath: 'trackId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_TRACK_ANALYSIS)) {
+        db.createObjectStore(STORE_TRACK_ANALYSIS, { keyPath: 'trackId' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -789,13 +797,22 @@ export async function clearStoredWebTracks(): Promise<void> {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(
-        [STORE_TRACKS, STORE_LYRICS, STORE_ARTWORK, STORE_TRACK_LYRICS],
+        [
+          STORE_TRACKS,
+          STORE_LYRICS,
+          STORE_ARTWORK,
+          STORE_TRACK_LYRICS,
+          STORE_WAVEFORMS,
+          STORE_TRACK_ANALYSIS,
+        ],
         'readwrite'
       );
       tx.objectStore(STORE_TRACKS).clear();
       tx.objectStore(STORE_LYRICS).clear();
       tx.objectStore(STORE_ARTWORK).clear();
       tx.objectStore(STORE_TRACK_LYRICS).clear();
+      tx.objectStore(STORE_WAVEFORMS).clear();
+      tx.objectStore(STORE_TRACK_ANALYSIS).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -1082,14 +1099,26 @@ export async function deleteWebTracks(
     for (const trackId of trackIds) {
       try {
         await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(
-            [STORE_TRACKS, STORE_ARTWORK, STORE_TRACK_LYRICS],
-            'readwrite'
-          );
+          const storeNames = [
+            STORE_TRACKS,
+            STORE_ARTWORK,
+            STORE_TRACK_LYRICS,
+            ...(db.objectStoreNames.contains(STORE_WAVEFORMS) ? [STORE_WAVEFORMS] : []),
+            ...(db.objectStoreNames.contains(STORE_TRACK_ANALYSIS)
+              ? [STORE_TRACK_ANALYSIS]
+              : []),
+          ];
+          const tx = db.transaction(storeNames, 'readwrite');
           tx.objectStore(STORE_TRACKS).delete(trackId);
           tx.objectStore(STORE_ARTWORK).delete(`embedded-${trackId}`);
           tx.objectStore(STORE_ARTWORK).delete(`custom-track-${trackId}`);
           tx.objectStore(STORE_TRACK_LYRICS).delete(trackId);
+          if (db.objectStoreNames.contains(STORE_WAVEFORMS)) {
+            tx.objectStore(STORE_WAVEFORMS).delete(trackId);
+          }
+          if (db.objectStoreNames.contains(STORE_TRACK_ANALYSIS)) {
+            tx.objectStore(STORE_TRACK_ANALYSIS).delete(trackId);
+          }
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
         });

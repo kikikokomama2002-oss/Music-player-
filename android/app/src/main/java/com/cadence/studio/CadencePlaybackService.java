@@ -103,29 +103,36 @@ public class CadencePlaybackService extends MediaSessionService {
     private boolean headsetDownActive = false;
     private boolean headsetLongPressFired = false;
 
-    // Audio effects bound to activePlayer audioSessionId
+    private static final String AUDIO_EFFECTS_PREFS = "cadence_audio_effects_prefs";
+    private static final String KEY_EQ_ENABLED = "eq_enabled";
+    private static final String KEY_EQ_BANDS = "eq_bands_csv";
+    private static final String KEY_BASS_STRENGTH = "bass_boost_strength";
+    private static final String KEY_VIRT_STRENGTH = "virtualizer_strength";
+    private static final String KEY_PLAYBACK_SPEED = "playback_speed";
+
+    // Hardware AudioEffects bound to activePlayer audioSessionId
     private Equalizer equalizer;
     private BassBoost bassBoost;
     private Virtualizer virtualizer;
     private LoudnessEnhancer loudnessEnhancer;
     private int currentAudioSessionId = C.AUDIO_SESSION_ID_UNSET;
     private boolean eqEnabled = true;
-    private short[] savedBandLevelsMb = null;
+    private short[] savedBandLevelsMb = new short[] { 0, 0, 0, 0, 0 };
     private short savedBassBoostStrength = 0;
     private short savedVirtualizerStrength = 0;
+    private float savedPlaybackSpeed = 1.0f;
 
+    // Sleep timer state
     private long sleepTimerEndAtMs = 0L;
-    private boolean headsetReceiverRegistered = false;
-
-    private final Runnable sleepTimerRunnable = new Runnable() {
-        @Override
-        public void run() {
-            sleepTimerEndAtMs = 0L;
-            if (activePlayer != null && activePlayer.isPlaying()) {
-                activePlayer.pause();
-            }
+    private final Runnable sleepTimerRunnable = () -> {
+        sleepTimerEndAtMs = 0L;
+        cancelCrossfade();
+        if (activePlayer != null && activePlayer.isPlaying()) {
+            activePlayer.pause();
         }
+        persistAndPushWidgetState(true);
     };
+    private boolean headsetReceiverRegistered = false;
 
     private final Runnable headsetTapFlushRunnable = new Runnable() {
         @Override
@@ -223,6 +230,10 @@ public class CadencePlaybackService extends MediaSessionService {
         public void onIsPlayingChanged(boolean isPlaying) {
             mainHandler.removeCallbacks(widgetTickerRunnable);
             mainHandler.removeCallbacks(crossfadeMonitorRunnable);
+            if (isPlaying && activePlayer != null) {
+                attachAudioEffects(activePlayer.getAudioSessionId());
+                reapplyAudioEffectsToHardware();
+            }
             persistAndPushWidgetState(true);
             if (isPlaying) {
                 mainHandler.postDelayed(widgetTickerRunnable, 1000L);
@@ -235,12 +246,20 @@ public class CadencePlaybackService extends MediaSessionService {
         @Override
         public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
             updateCurrentTrackReplayGain();
+            if (activePlayer != null) {
+                attachAudioEffects(activePlayer.getAudioSessionId());
+                reapplyAudioEffectsToHardware();
+            }
             persistAndPushWidgetState(true);
         }
 
         @Override
         public void onPlaybackStateChanged(int playbackState) {
             if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_READY && activePlayer != null) {
+                    attachAudioEffects(activePlayer.getAudioSessionId());
+                    reapplyAudioEffectsToHardware();
+                }
                 updateCurrentTrackReplayGain();
                 persistAndPushWidgetState(true);
             }
@@ -252,10 +271,12 @@ public class CadencePlaybackService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
         activeInstance = this;
+        loadAudioEffectsPreferences();
 
         dataSourceFactory = new DefaultDataSource.Factory(this);
         activePlayer = createConfiguredPlayer(handleAudioFocus, pauseOnNoisy);
         activePlayer.addListener(activePlayerListener);
+        attachAudioEffects(activePlayer.getAudioSessionId());
 
         Intent launchIntent = new Intent(this, MainActivity.class);
         launchIntent.setAction(Intent.ACTION_MAIN);
@@ -300,6 +321,18 @@ public class CadencePlaybackService extends MediaSessionService {
             .setHandleAudioBecomingNoisy(noisy)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build();
+
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int preAllocSessionId = am.generateAudioSessionId();
+                if (preAllocSessionId != AudioManager.ERROR && preAllocSessionId > 0) {
+                    p.setAudioSessionId(preAllocSessionId);
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        p.setPlaybackSpeed(savedPlaybackSpeed);
 
         p.addAnalyticsListener(new AnalyticsListener() {
             @Override
@@ -803,8 +836,8 @@ public class CadencePlaybackService extends MediaSessionService {
 
     private void applyReplayGainToActivePlayer() {
         if (activePlayer == null) return;
-        double scalar = isCrossfading ? currentFadeInScalar : 1.0;
-        double targetVol = Math.min(1.0, currentTrackGainLinear) * scalar;
+        double fadeScalar = isCrossfading ? currentFadeInScalar : 1.0;
+        double targetVol = Math.min(1.0, currentTrackGainLinear) * fadeScalar;
         activePlayer.setVolume((float) Math.max(0.0, Math.min(1.0, targetVol)));
 
         if (loudnessEnhancer != null) {
@@ -825,18 +858,20 @@ public class CadencePlaybackService extends MediaSessionService {
         if (activePlayer == null) return;
         MediaItem item = activePlayer.getCurrentMediaItem();
         if (item == null) {
-            CadenceWidgetState.savePlaybackSnapshot(this, "", "", "", "", "", false, 0L, 0L);
+            CadenceWidgetState.savePlaybackSnapshot(this, "", "", "", "", "", "", false, 0L, 0L);
             CadenceWidgetState.updateWidgetsIfNeeded(this, forceImmediate);
             return;
         }
         MediaMetadata md = item.mediaMetadata;
         String artPath = md.extras != null ? md.extras.getString("artworkPath", "") : "";
+        String formatLabel = md.extras != null ? md.extras.getString("formatLabel", "") : "";
         CadenceWidgetState.savePlaybackSnapshot(
             this,
             item.mediaId,
             md.title != null ? md.title.toString() : "Unknown Track",
             md.artist != null ? md.artist.toString() : "Unknown Artist",
             md.albumTitle != null ? md.albumTitle.toString() : "",
+            formatLabel,
             artPath,
             activePlayer.isPlaying(),
             Math.max(0L, activePlayer.getCurrentPosition()),
@@ -894,11 +929,101 @@ public class CadencePlaybackService extends MediaSessionService {
         super.onDestroy();
     }
 
+    private void loadAudioEffectsPreferences() {
+        try {
+            SharedPreferences prefs = getSharedPreferences(AUDIO_EFFECTS_PREFS, MODE_PRIVATE);
+            eqEnabled = prefs.getBoolean(KEY_EQ_ENABLED, true);
+            savedBassBoostStrength = (short) Math.max(0, Math.min(1000, prefs.getInt(KEY_BASS_STRENGTH, 0)));
+            savedVirtualizerStrength = (short) Math.max(0, Math.min(1000, prefs.getInt(KEY_VIRT_STRENGTH, 0)));
+            savedPlaybackSpeed = Math.max(0.5f, Math.min(2.0f, prefs.getFloat(KEY_PLAYBACK_SPEED, 1.0f)));
+
+            String bandsCsv = prefs.getString(KEY_EQ_BANDS, "");
+            if (bandsCsv != null && !bandsCsv.trim().isEmpty()) {
+                String[] parts = bandsCsv.split(",");
+                short[] parsed = new short[parts.length];
+                for (int i = 0; i < parts.length; i++) {
+                    try {
+                        parsed[i] = (short) Math.max(-1500, Math.min(1500, Integer.parseInt(parts[i].trim())));
+                    } catch (Throwable ignored) {
+                        parsed[i] = 0;
+                    }
+                }
+                if (parsed.length == 5) {
+                    savedBandLevelsMb = parsed;
+                } else if (parsed.length == 10) {
+                    savedBandLevelsMb = new short[] {
+                        parsed[1], parsed[3], parsed[5], parsed[7], parsed[8]
+                    };
+                } else {
+                    short[] normalized = new short[5];
+                    System.arraycopy(parsed, 0, normalized, 0, Math.min(parsed.length, 5));
+                    savedBandLevelsMb = normalized;
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void saveAudioEffectsPreferences() {
+        try {
+            SharedPreferences.Editor ed = getSharedPreferences(AUDIO_EFFECTS_PREFS, MODE_PRIVATE).edit();
+            ed.putBoolean(KEY_EQ_ENABLED, eqEnabled);
+            ed.putInt(KEY_BASS_STRENGTH, savedBassBoostStrength);
+            ed.putInt(KEY_VIRT_STRENGTH, savedVirtualizerStrength);
+            ed.putFloat(KEY_PLAYBACK_SPEED, savedPlaybackSpeed);
+            if (savedBandLevelsMb != null && savedBandLevelsMb.length > 0) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < savedBandLevelsMb.length; i++) {
+                    if (i > 0) sb.append(',');
+                    sb.append(savedBandLevelsMb[i]);
+                }
+                ed.putString(KEY_EQ_BANDS, sb.toString());
+            }
+            ed.apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private synchronized void reapplyAudioEffectsToHardware() {
+        if (equalizer != null) {
+            try {
+                short numBands = equalizer.getNumberOfBands();
+                short[] range = equalizer.getBandLevelRange();
+                short minLvl = range != null && range.length >= 2 ? range[0] : -1200;
+                short maxLvl = range != null && range.length >= 2 ? range[1] : 1200;
+                if (savedBandLevelsMb == null || savedBandLevelsMb.length != numBands) {
+                    short[] resized = new short[numBands];
+                    if (savedBandLevelsMb != null) {
+                        System.arraycopy(savedBandLevelsMb, 0, resized, 0, Math.min(savedBandLevelsMb.length, numBands));
+                    }
+                    savedBandLevelsMb = resized;
+                }
+                for (short b = 0; b < numBands; b++) {
+                    short lvl = (short) Math.max(minLvl, Math.min(maxLvl, savedBandLevelsMb[b]));
+                    equalizer.setBandLevel(b, lvl);
+                }
+                equalizer.setEnabled(eqEnabled);
+            } catch (Throwable ignored) {}
+        }
+
+        if (bassBoost != null && safeBassSupported()) {
+            try {
+                bassBoost.setStrength(savedBassBoostStrength);
+                bassBoost.setEnabled(eqEnabled && savedBassBoostStrength > 0);
+            } catch (Throwable ignored) {}
+        }
+        if (virtualizer != null && safeVirtSupported()) {
+            try {
+                virtualizer.setStrength(savedVirtualizerStrength);
+                virtualizer.setEnabled(eqEnabled && savedVirtualizerStrength > 0);
+            } catch (Throwable ignored) {}
+        }
+    }
+
     private synchronized void attachAudioEffects(int audioSessionId) {
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) {
             return;
         }
         if (audioSessionId == currentAudioSessionId && equalizer != null) {
+            reapplyAudioEffectsToHardware();
             return;
         }
         releaseAudioEffects();
@@ -906,36 +1031,23 @@ public class CadencePlaybackService extends MediaSessionService {
 
         try {
             equalizer = new Equalizer(0, audioSessionId);
-            equalizer.setEnabled(eqEnabled);
-            short numBands = equalizer.getNumberOfBands();
-            if (savedBandLevelsMb != null && savedBandLevelsMb.length == numBands) {
-                for (short i = 0; i < numBands; i++) {
-                    equalizer.setBandLevel(i, savedBandLevelsMb[i]);
-                }
-            }
         } catch (Throwable ignored) {
             equalizer = null;
         }
 
         try {
             bassBoost = new BassBoost(0, audioSessionId);
-            if (bassBoost.getStrengthSupported()) {
-                bassBoost.setEnabled(eqEnabled && savedBassBoostStrength > 0);
-                bassBoost.setStrength(savedBassBoostStrength);
-            }
         } catch (Throwable ignored) {
             bassBoost = null;
         }
 
         try {
             virtualizer = new Virtualizer(0, audioSessionId);
-            if (virtualizer.getStrengthSupported()) {
-                virtualizer.setEnabled(eqEnabled && savedVirtualizerStrength > 0);
-                virtualizer.setStrength(savedVirtualizerStrength);
-            }
         } catch (Throwable ignored) {
             virtualizer = null;
         }
+
+        reapplyAudioEffectsToHardware();
 
         try {
             loudnessEnhancer = new LoudnessEnhancer(audioSessionId);
@@ -971,34 +1083,57 @@ public class CadencePlaybackService extends MediaSessionService {
     }
 
     public synchronized JSObject getAudioEffectsSnapshot() {
+        if (activePlayer != null) {
+            attachAudioEffects(activePlayer.getAudioSessionId());
+        }
+
         JSObject result = new JSObject();
         result.put("enabled", eqEnabled);
 
         boolean eqSupported = equalizer != null;
         result.put("equalizerSupported", eqSupported);
 
+        short minLevelMb = -1200;
+        short maxLevelMb = 1200;
         JSArray bandsArray = new JSArray();
+
         if (equalizer != null) {
             try {
                 short[] range = equalizer.getBandLevelRange();
+                if (range != null && range.length >= 2) {
+                    minLevelMb = range[0];
+                    maxLevelMb = range[1];
+                }
                 short numBands = equalizer.getNumberOfBands();
-                result.put("minLevelMb", (int) range[0]);
-                result.put("maxLevelMb", (int) range[1]);
-
                 for (short i = 0; i < numBands; i++) {
                     JSObject bandObj = new JSObject();
                     bandObj.put("index", (int) i);
                     bandObj.put("centerFreqHz", equalizer.getCenterFreq(i) / 1000);
-                    bandObj.put("levelMb", (int) equalizer.getBandLevel(i));
+                    short levelVal = (savedBandLevelsMb != null && i < savedBandLevelsMb.length)
+                        ? savedBandLevelsMb[i]
+                        : equalizer.getBandLevel(i);
+                    bandObj.put("levelMb", (int) levelVal);
                     bandsArray.put(bandObj);
                 }
-            } catch (Throwable ignored) {
-                result.put("equalizerSupported", false);
-            }
-        } else {
-            result.put("minLevelMb", -1200);
-            result.put("maxLevelMb", 1200);
+            } catch (Throwable ignored) {}
         }
+
+        if (bandsArray.length() == 0) {
+            int[] fallbackFreqs = new int[] { 60, 230, 910, 3600, 14000 };
+            for (int i = 0; i < fallbackFreqs.length; i++) {
+                JSObject bandObj = new JSObject();
+                bandObj.put("index", i);
+                bandObj.put("centerFreqHz", fallbackFreqs[i]);
+                short levelVal = (savedBandLevelsMb != null && i < savedBandLevelsMb.length)
+                    ? savedBandLevelsMb[i]
+                    : 0;
+                bandObj.put("levelMb", (int) levelVal);
+                bandsArray.put(bandObj);
+            }
+        }
+
+        result.put("minLevelMb", (int) minLevelMb);
+        result.put("maxLevelMb", (int) maxLevelMb);
         result.put("bands", bandsArray);
 
         boolean bassSupported = bassBoost != null && safeBassSupported();
@@ -1030,42 +1165,54 @@ public class CadencePlaybackService extends MediaSessionService {
 
     public synchronized void setEqEnabled(boolean enabled) {
         this.eqEnabled = enabled;
-        if (equalizer != null) {
-            try { equalizer.setEnabled(enabled); } catch (Throwable ignored) {}
-        }
-        if (bassBoost != null) {
-            try { bassBoost.setEnabled(enabled && savedBassBoostStrength > 0); } catch (Throwable ignored) {}
-        }
-        if (virtualizer != null) {
-            try { virtualizer.setEnabled(enabled && savedVirtualizerStrength > 0); } catch (Throwable ignored) {}
-        }
+        saveAudioEffectsPreferences();
+        reapplyAudioEffectsToHardware();
     }
 
     public synchronized void setEqBandLevel(int bandIndex, short levelMb) {
-        if (equalizer == null) return;
-        try {
-            short numBands = equalizer.getNumberOfBands();
-            if (bandIndex < 0 || bandIndex >= numBands) return;
-            short[] range = equalizer.getBandLevelRange();
-            short clamped = (short) Math.max(range[0], Math.min(range[1], levelMb));
-            equalizer.setBandLevel((short) bandIndex, clamped);
-            if (savedBandLevelsMb == null || savedBandLevelsMb.length != numBands) {
-                savedBandLevelsMb = new short[numBands];
-                for (short i = 0; i < numBands; i++) {
-                    savedBandLevelsMb[i] = equalizer.getBandLevel(i);
-                }
+        if (bandIndex < 0) return;
+        int maxBands = equalizer != null ? equalizer.getNumberOfBands() : 5;
+        if (bandIndex >= maxBands) return;
+
+        if (savedBandLevelsMb == null || savedBandLevelsMb.length < maxBands) {
+            short[] resized = new short[maxBands];
+            if (savedBandLevelsMb != null) {
+                System.arraycopy(savedBandLevelsMb, 0, resized, 0, Math.min(savedBandLevelsMb.length, maxBands));
             }
-            savedBandLevelsMb[bandIndex] = clamped;
-        } catch (Throwable ignored) {}
+            savedBandLevelsMb = resized;
+        }
+
+        short minLvl = -1200;
+        short maxLvl = 1200;
+        if (equalizer != null) {
+            try {
+                short[] range = equalizer.getBandLevelRange();
+                if (range != null && range.length >= 2) {
+                    minLvl = range[0];
+                    maxLvl = range[1];
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        short clamped = (short) Math.max(minLvl, Math.min(maxLvl, levelMb));
+        savedBandLevelsMb[bandIndex] = clamped;
+        if (equalizer != null) {
+            try {
+                equalizer.setBandLevel((short) bandIndex, clamped);
+                equalizer.setEnabled(eqEnabled);
+            } catch (Throwable ignored) {}
+        }
+        saveAudioEffectsPreferences();
     }
 
     public synchronized void setBassBoostStrength(short strength) {
         short clamped = (short) Math.max(0, Math.min(1000, strength));
         savedBassBoostStrength = clamped;
+        saveAudioEffectsPreferences();
         if (bassBoost != null && safeBassSupported()) {
             try {
-                bassBoost.setEnabled(eqEnabled && clamped > 0);
                 bassBoost.setStrength(clamped);
+                bassBoost.setEnabled(eqEnabled && clamped > 0);
             } catch (Throwable ignored) {}
         }
     }
@@ -1073,17 +1220,27 @@ public class CadencePlaybackService extends MediaSessionService {
     public synchronized void setVirtualizerStrength(short strength) {
         short clamped = (short) Math.max(0, Math.min(1000, strength));
         savedVirtualizerStrength = clamped;
+        saveAudioEffectsPreferences();
         if (virtualizer != null && safeVirtSupported()) {
             try {
-                virtualizer.setEnabled(eqEnabled && clamped > 0);
                 virtualizer.setStrength(clamped);
+                virtualizer.setEnabled(eqEnabled && clamped > 0);
             } catch (Throwable ignored) {}
         }
     }
 
+    public void setSavedPlaybackSpeed(float speed) {
+        this.savedPlaybackSpeed = Math.max(0.5f, Math.min(2.0f, speed));
+        saveAudioEffectsPreferences();
+    }
+
+    public float getSavedPlaybackSpeed() {
+        return savedPlaybackSpeed;
+    }
+
     public void scheduleSleepTimer(long delayMs) {
         mainHandler.removeCallbacks(sleepTimerRunnable);
-        if (delayMs <= 0) {
+        if (delayMs <= 0L) {
             sleepTimerEndAtMs = 0L;
             return;
         }

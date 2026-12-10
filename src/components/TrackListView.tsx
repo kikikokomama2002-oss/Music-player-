@@ -37,6 +37,7 @@ import type {
 } from '../types/music';
 import type { LibraryFilterFacets } from '../utils/libraryFilters';
 import { computeVirtualWindow, formatTimecode } from '../utils/musicLogic';
+import { computeTrackScrollTargetTop } from '../utils/searchSuggestions';
 import { CoverArt, PlayingEqBars } from './CoverArt';
 import { LibraryFilterBar } from './LibraryFilterBar';
 import { LibraryTabs } from './LibraryTabs';
@@ -85,6 +86,8 @@ interface TrackListViewProps {
   totalUnfilteredCount?: number;
   onChangeFilters?: (next: LibraryFilterState) => void;
   onClearFilters?: () => void;
+  highlightedTrackId?: string | null;
+  highlightNonce?: number;
   emptyMessage?: string;
 }
 
@@ -97,6 +100,7 @@ interface TrackRowProps {
   index: number;
   openUpward: boolean;
   isCurrent: boolean;
+  isHighlighted: boolean;
   isPlaying: boolean;
   isFavorite: boolean;
   multiSelectMode: boolean;
@@ -125,6 +129,7 @@ const TrackRow = memo(function TrackRow({
   index,
   openUpward,
   isCurrent,
+  isHighlighted,
   isPlaying,
   isFavorite,
   multiSelectMode,
@@ -150,8 +155,12 @@ const TrackRow = memo(function TrackRow({
   return (
     <li
       data-testid="track-row"
+      data-track-id={track.id}
+      data-highlighted={isHighlighted ? 'true' : undefined}
       className={`relative group h-[62px] grid grid-cols-[40px_1fr_auto] md:grid-cols-[40px_1fr_200px_76px_64px_88px] items-center gap-3 px-2 sm:px-3 rounded-xl transition-colors ${
-        isCurrent
+        isHighlighted
+          ? 'bg-[rgba(var(--accent-rgb),0.16)] dark:bg-[rgba(var(--accent-rgb),0.22)] ring-2 ring-[var(--accent)] ring-inset shadow-sm'
+          : isCurrent
           ? 'bg-[rgba(var(--accent-rgb),0.08)] dark:bg-[rgba(var(--accent-rgb),0.12)]'
           : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
       }`}
@@ -159,7 +168,7 @@ const TrackRow = memo(function TrackRow({
       {/* Subtle hairline divider inside full-bleed editorial row */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-3 bottom-0 h-px bg-black/[0.04] dark:bg-white/[0.04] group-hover:opacity-0 transition-opacity"
+        className="pointer-events-none absolute inset-x-3 bottom-0 hairline-divider bg-black/[0.04] dark:bg-white/[0.04] group-hover:opacity-0 transition-opacity"
       />
 
       {/* Index / Playing EQ / Play / Multi-select Checkbox */}
@@ -327,7 +336,7 @@ const TrackRow = memo(function TrackRow({
           aria-label={`Actions for ${track.title}`}
           className={`absolute right-3 ${
             openUpward ? 'bottom-12' : 'top-12'
-          } z-40 w-56 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5 text-xs`}
+          } z-40 w-56 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5 text-xs`}
         >
           <button
             type="button"
@@ -356,7 +365,7 @@ const TrackRow = memo(function TrackRow({
           </button>
 
           {playlists.length > 0 && (
-            <div className="border-y border-black/[0.06] dark:border-white/[0.07] my-1 py-1">
+            <div className="border-y hairline-border-t hairline-border-b border-black/[0.06] dark:border-white/[0.07] my-1 py-1">
               <p className="px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8A8A94] dark:text-[#6C6C78]">
                 Add to Playlist
               </p>
@@ -511,6 +520,8 @@ export const TrackListView = memo(function TrackListView({
   totalUnfilteredCount,
   onChangeFilters,
   onClearFilters,
+  highlightedTrackId = null,
+  highlightNonce = 0,
   emptyMessage = 'No tracks found.',
 }: TrackListViewProps) {
   const [multiSelectMode, setMultiSelectMode] = useState(false);
@@ -631,6 +642,43 @@ export const TrackListView = memo(function TrackListView({
     };
   }, [shouldVirtualize, scrollContainerRef, tracks.length, multiSelectMode]);
 
+  useEffect(() => {
+    if (!highlightedTrackId || highlightNonce === 0) return;
+    const idx = tracks.findIndex((t) => t.id === highlightedTrackId);
+    if (idx < 0) return;
+
+    const scrollTargetIntoView = () => {
+      const items = listRef.current?.querySelectorAll<HTMLElement>('[data-track-id]');
+      if (!items) return false;
+      for (const item of items) {
+        if (item.getAttribute('data-track-id') === highlightedTrackId) {
+          item.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if (scrollTargetIntoView()) return;
+
+    const container = scrollContainerRef?.current;
+    if (container && shouldVirtualize) {
+      const targetTop = computeTrackScrollTargetTop({
+        trackIndex: idx,
+        rowHeightPx: TRACK_ROW_HEIGHT_PX,
+        listOffsetTop: listOffsetTopRef.current,
+        viewportHeight: container.clientHeight || window.innerHeight || 900,
+      });
+      container.scrollTop = targetTop;
+      const timer = window.setTimeout(() => {
+        window.requestAnimationFrame(() => {
+          scrollTargetIntoView();
+        });
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [highlightedTrackId, highlightNonce, tracks, shouldVirtualize, scrollContainerRef]);
+
   const virtualWindow = useMemo(() => {
     if (!shouldVirtualize) {
       return {
@@ -717,7 +765,7 @@ export const TrackListView = memo(function TrackListView({
               type="button"
               onClick={() => setFiltersOpen((o) => !o)}
               aria-expanded={filtersOpen}
-              className={`min-h-[40px] px-4 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[40px] px-4 py-2 rounded-full border hairline-border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 filtersOpen || activeFilterCount > 0
                   ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.1)] text-[var(--accent-ink)]'
                   : 'bg-[#F4F4F8] dark:bg-[#191920] border-black/[0.06] dark:border-white/[0.08] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7]'
@@ -732,7 +780,7 @@ export const TrackListView = memo(function TrackListView({
             <button
               type="button"
               onClick={onOpenDuplicateFinder}
-              className="min-h-[40px] px-4 py-2 rounded-full border border-black/[0.06] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#191920] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[40px] px-4 py-2 rounded-full border hairline-border border-black/[0.06] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#191920] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
               <ScanSearch className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span>Find Duplicates</span>
@@ -758,7 +806,7 @@ export const TrackListView = memo(function TrackListView({
                   setPlaylistPickerOpen(false);
                 }}
                 aria-pressed={multiSelectMode}
-                className={`min-h-[40px] px-4 py-2 rounded-full border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`min-h-[40px] px-4 py-2 rounded-full border hairline-border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                   multiSelectMode
                     ? 'bg-[#111114] dark:bg-white text-white dark:text-[#111114] border-transparent'
                     : 'bg-[#F4F4F8] dark:bg-[#191920] border-black/[0.06] dark:border-white/[0.08] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7]'
@@ -789,7 +837,7 @@ export const TrackListView = memo(function TrackListView({
           <div
             role="group"
             aria-label="Sort tracks"
-            className="flex items-center gap-1 p-1 bg-[#F2F2F6] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] rounded-full overflow-x-auto"
+            className="flex items-center gap-1 p-1 bg-[#F2F2F6] dark:bg-[#16161C] border hairline-border border-black/[0.05] dark:border-white/[0.06] rounded-full overflow-x-auto"
           >
             {sortOptions.map((opt) => {
               const active = sortField === opt.field;
@@ -827,7 +875,7 @@ export const TrackListView = memo(function TrackListView({
                       onBatchEditTags(selectedTracks);
                     }
                   }}
-                  className="px-3.5 py-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#191920] text-[#111114] dark:text-[#F4F4F7] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-3.5 py-1.5 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#191920] text-[#111114] dark:text-[#F4F4F7] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <Tag className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   <span>Edit Tags</span>
@@ -858,7 +906,7 @@ export const TrackListView = memo(function TrackListView({
                     <div
                       role="menu"
                       aria-label="Choose playlist for selected tracks"
-                      className="absolute right-0 top-10 z-40 w-52 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5 text-xs"
+                      className="absolute right-0 top-10 z-40 w-52 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5 text-xs"
                     >
                       {playlists.map((pl) => (
                         <button
@@ -886,7 +934,7 @@ export const TrackListView = memo(function TrackListView({
       )}
 
       {tracks.length === 0 ? (
-        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] text-center space-y-3">
+        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.05] dark:border-white/[0.06] text-center space-y-3">
           <p className="text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
             {emptyMessage}
           </p>
@@ -903,7 +951,7 @@ export const TrackListView = memo(function TrackListView({
       ) : (
         /* Borderless Editorial Track Table (Spotify / Apple Music Style) */
         <div>
-          <div className="hidden md:grid grid-cols-[40px_1fr_200px_76px_64px_88px] items-center gap-3 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#8A8A94] dark:text-[#6C6C78] border-b border-black/[0.06] dark:border-white/[0.06] mb-1">
+          <div className="hidden md:grid grid-cols-[40px_1fr_200px_76px_64px_88px] items-center gap-3 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#8A8A94] dark:text-[#6C6C78] border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06] mb-1">
             <span className="text-center">#</span>
             <span>Title</span>
             <span>Album</span>
@@ -934,6 +982,7 @@ export const TrackListView = memo(function TrackListView({
                   index={globalIdx}
                   openUpward={openUpward}
                   isCurrent={track.id === currentTrackId}
+                  isHighlighted={track.id === highlightedTrackId}
                   isPlaying={isPlaying}
                   isFavorite={favoriteSet.has(track.id)}
                   multiSelectMode={multiSelectMode}

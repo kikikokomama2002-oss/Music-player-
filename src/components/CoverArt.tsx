@@ -4,6 +4,7 @@ import type { Track } from '../types/music';
 import {
   getCachedThumbnailSync,
   requestThumbnailUrl,
+  type ArtworkSlotSize,
 } from '../utils/artworkCache';
 
 interface CoverArtProps {
@@ -16,6 +17,12 @@ interface CoverArtProps {
   priority?: 'high' | 'auto';
 }
 
+const INTRINSIC_DIM_BY_SIZE: Record<'sm' | 'md' | 'lg', number> = {
+  sm: 64,
+  md: 200,
+  lg: 1024,
+};
+
 export const CoverArt = memo(function CoverArt({
   src,
   thumbnailSrc,
@@ -25,38 +32,44 @@ export const CoverArt = memo(function CoverArt({
   fit = 'cover',
   priority = 'auto',
 }: CoverArtProps) {
-  const useThumb = size === 'sm' && Boolean(src);
+  const slot: ArtworkSlotSize | null =
+    size === 'lg' ? null : size === 'sm' ? 'sm' : 'md';
   const directThumb =
-    thumbnailSrc && thumbnailSrc !== src ? thumbnailSrc : undefined;
+    size === 'sm' && thumbnailSrc && thumbnailSrc !== src
+      ? thumbnailSrc
+      : undefined;
   const cachedThumb =
-    useThumb && !directThumb && src ? getCachedThumbnailSync(src) : undefined;
+    slot && !directThumb && src ? getCachedThumbnailSync(src, slot) : undefined;
   const [asyncThumb, setAsyncThumb] = useState<{
     orig: string;
+    slot: ArtworkSlotSize;
     url: string;
   } | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!useThumb || directThumb || !src) return;
-    if (getCachedThumbnailSync(src)) return;
+    if (!slot || directThumb || !src) return;
+    if (getCachedThumbnailSync(src, slot)) return;
 
     let active = true;
-    void requestThumbnailUrl(src).then((url) => {
+    void requestThumbnailUrl(src, slot).then((url) => {
       if (active && url && url !== src) {
-        setAsyncThumb({ orig: src, url });
+        setAsyncThumb({ orig: src, slot, url });
       }
     });
     return () => {
       active = false;
     };
-  }, [useThumb, directThumb, src]);
+  }, [slot, directThumb, src]);
 
   const resolvedSrc =
     size === 'lg'
-      ? src
+      ? src || thumbnailSrc
       : directThumb ||
         (src && cachedThumb) ||
-        (src && asyncThumb?.orig === src ? asyncThumb.url : src);
+        (src && asyncThumb?.orig === src && asyncThumb.slot === slot
+          ? asyncThumb.url
+          : src);
 
   const failed = !resolvedSrc || failedSrc === resolvedSrc;
 
@@ -65,11 +78,15 @@ export const CoverArt = memo(function CoverArt({
       <div
         role="img"
         aria-label={alt}
-        className={`relative overflow-hidden flex items-center justify-center bg-gradient-to-br from-zinc-200 via-zinc-300/80 to-zinc-200 dark:from-[#202029] dark:via-[#17171E] dark:to-[#111116] text-zinc-500 dark:text-[#787886] border border-black/[0.06] dark:border-white/[0.07] ${className}`}
+        className={`relative overflow-hidden flex items-center justify-center bg-gradient-to-br from-zinc-200 via-zinc-300/80 to-zinc-200 dark:from-[#202029] dark:via-[#17171E] dark:to-[#111116] text-zinc-500 dark:text-[#787886] border hairline-border border-black/[0.06] dark:border-white/[0.07] ${className}`}
       >
         <div
           aria-hidden="true"
-          className="absolute inset-2 rounded-full border border-black/[0.05] dark:border-white/[0.05] pointer-events-none"
+          className="dither-overlay absolute inset-0 pointer-events-none"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-2 rounded-full border hairline-border border-black/[0.05] dark:border-white/[0.05] pointer-events-none"
         />
         <Disc3
           className={
@@ -86,11 +103,14 @@ export const CoverArt = memo(function CoverArt({
   }
 
   const isEager = size === 'lg' || priority === 'high';
+  const intrinsicDim = INTRINSIC_DIM_BY_SIZE[size];
 
   return (
     <img
       src={resolvedSrc}
       alt={alt}
+      width={intrinsicDim}
+      height={intrinsicDim}
       loading={isEager ? 'eager' : 'lazy'}
       decoding="async"
       fetchPriority={isEager ? 'high' : 'low'}
@@ -129,9 +149,13 @@ export const PlaylistMosaicCover = memo(function PlaylistMosaicCover({
       <div
         role="img"
         aria-label={alt}
-        className={`flex items-center justify-center bg-gradient-to-br from-zinc-200 to-zinc-300/90 dark:from-[#202029] dark:to-[#131318] text-zinc-500 dark:text-[#787886] border border-black/[0.06] dark:border-white/[0.07] ${className}`}
+        className={`relative overflow-hidden flex items-center justify-center bg-gradient-to-br from-zinc-200 to-zinc-300/90 dark:from-[#202029] dark:to-[#131318] text-zinc-500 dark:text-[#787886] border hairline-border border-black/[0.06] dark:border-white/[0.07] ${className}`}
       >
-        <ListMusic className="w-7 h-7" strokeWidth={1.5} />
+        <div
+          aria-hidden="true"
+          className="dither-overlay absolute inset-0 pointer-events-none"
+        />
+        <ListMusic className="w-7 h-7 relative z-10" strokeWidth={1.5} />
       </div>
     );
   }
@@ -144,7 +168,7 @@ export const PlaylistMosaicCover = memo(function PlaylistMosaicCover({
         thumbnailSrc={primary.thumbnailUrl}
         alt={alt}
         size="sm"
-        className={`border border-black/[0.06] dark:border-white/[0.08] ${className}`}
+        className={`border hairline-border border-black/[0.06] dark:border-white/[0.08] ${className}`}
       />
     );
   }
@@ -153,7 +177,7 @@ export const PlaylistMosaicCover = memo(function PlaylistMosaicCover({
     <div
       role="img"
       aria-label={alt}
-      className={`grid grid-cols-2 grid-rows-2 overflow-hidden bg-zinc-200 dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.08] ${className}`}
+      className={`grid grid-cols-2 grid-rows-2 overflow-hidden bg-zinc-200 dark:bg-[#16161C] border hairline-border border-black/[0.06] dark:border-white/[0.08] ${className}`}
     >
       {uniqueCovers.slice(0, 4).map((t) => (
         <CoverArt
@@ -170,9 +194,8 @@ export const PlaylistMosaicCover = memo(function PlaylistMosaicCover({
 });
 
 /**
- * Pure background ambient color wash derived from album/track artwork.
- * Never tints foreground artwork directly—strictly sits behind hero/modal containers
- * with calibrated scrims for Apple Music / Spotify-grade atmospheric depth.
+ * Pure background ambient color wash derived from a 96px worker-downscaled artwork
+ * bitmap, paired with subtle gradient dithering to prevent 8-bit OLED banding.
  */
 export const AmbientArtworkBackdrop = memo(function AmbientArtworkBackdrop({
   src,
@@ -182,10 +205,30 @@ export const AmbientArtworkBackdrop = memo(function AmbientArtworkBackdrop({
   intensity?: 'subtle' | 'medium' | 'immersive';
 }) {
   const [failed, setFailed] = useState(false);
+  const cachedAmbient = src ? getCachedThumbnailSync(src, 'ambient') : undefined;
+  const [asyncAmbient, setAsyncAmbient] = useState<{
+    orig: string;
+    url: string;
+  } | null>(null);
 
   useEffect(() => {
     setFailed(false);
+    if (!src || getCachedThumbnailSync(src, 'ambient')) return;
+
+    let active = true;
+    void requestThumbnailUrl(src, 'ambient').then((url) => {
+      if (active && url && url !== src) {
+        setAsyncAmbient({ orig: src, url });
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [src]);
+
+  const ambientSrc =
+    (src && cachedAmbient) ||
+    (src && asyncAmbient?.orig === src ? asyncAmbient.url : src);
 
   const opacityClass =
     intensity === 'immersive'
@@ -197,12 +240,14 @@ export const AmbientArtworkBackdrop = memo(function AmbientArtworkBackdrop({
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 overflow-hidden select-none"
+      className="pointer-events-none absolute inset-0 overflow-hidden select-none contain-paint"
     >
-      {src && !failed ? (
+      {ambientSrc && !failed ? (
         <img
-          src={src}
+          src={ambientSrc}
           alt=""
+          width={96}
+          height={96}
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
@@ -218,6 +263,7 @@ export const AmbientArtworkBackdrop = memo(function AmbientArtworkBackdrop({
         />
       )}
       <div className="absolute inset-0 bg-gradient-to-b from-white/55 via-white/80 to-white dark:from-[#111115]/45 dark:via-[#111115]/80 dark:to-[#111115]" />
+      <div className="dither-overlay absolute inset-0" />
     </div>
   );
 });
@@ -229,7 +275,7 @@ export function PlayingEqBars({ className = '' }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex items-end justify-center gap-[2px] h-3.5 w-3.5 ${className}`}
+      className={`inline-flex items-end justify-center gap-[2px] h-3.5 w-3.5 contain-paint ${className}`}
     >
       <span className="w-[2.5px] h-full rounded-full bg-[var(--accent-ink)] eq-bar-1" />
       <span className="w-[2.5px] h-full rounded-full bg-[var(--accent-ink)] eq-bar-2" />

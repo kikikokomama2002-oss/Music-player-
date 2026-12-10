@@ -5,18 +5,22 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_cadence_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingStart="12dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <ImageView
             android:id="@+id/widget_artwork"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:background="@drawable/widget_art_bg"
             android:contentDescription="@string/widget_artwork_desc"
             android:scaleType="centerCrop"
@@ -27,19 +31,41 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:gravity="center_vertical"
             android:orientation="vertical"
             android:paddingStart="12dp"
-            android:paddingEnd="8dp">
+            android:paddingEnd="6dp">
 
-            <TextView
-                android:id="@+id/widget_eyebrow"
+            <LinearLayout
+                android:id="@+id/widget_eyebrow_row"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.08"
-                android:text="CADENCE STUDIO"
-                android:textColor="#E85D3F"
-                android:textSize="9sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/widget_status_dot"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/widget_status_dot"
+                    android:tint="@color/widget_accent_dot" />
+
+                <TextView
+                    android:id="@+id/widget_eyebrow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.11"
+                    android:maxLines="1"
+                    android:text="CADENCE STUDIO"
+                    android:textAllCaps="true"
+                    android:textColor="@color/widget_text_muted"
+                    android:textSize="9sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/widget_title"
@@ -47,9 +73,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
                 android:text="@string/widget_idle_title"
-                android:textColor="#F4F4F7"
+                android:textColor="@color/widget_text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -59,19 +86,20 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif"
                 android:maxLines="1"
                 android:text="@string/widget_idle_subtitle"
-                android:textColor="#9A9AA6"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
 
         <ImageButton
             android:id="@+id/widget_btn_favorite"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/widget_favorite_desc"
-            android:padding="9dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_cadence_heart_outline" />
     </LinearLayout>
@@ -79,15 +107,27 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_time_elapsed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:minWidth="30dp"
+            android:text="0:00"
+            android:textColor="@color/widget_text_muted"
+            android:textSize="10sp" />
 
         <ProgressBar
             android:id="@+id/widget_progress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="0dp"
             android:layout_height="4dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:max="1000"
             android:progress="0"
@@ -97,49 +137,69 @@
             android:id="@+id/widget_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
             android:fontFamily="monospace"
-            android:text="0:00 / 0:00"
-            android:textColor="#9A9AA6"
+            android:gravity="end"
+            android:minWidth="30dp"
+            android:text="0:00"
+            android:textColor="@color/widget_text_muted"
             android:textSize="10sp" />
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/widget_transport_deck"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_height="42dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/widget_transport_deck"
         android:gravity="center"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp">
 
         <ImageButton
             android:id="@+id/widget_btn_prev"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginEnd="14dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="18dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/widget_prev_desc"
-            android:padding="9dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_cadence_prev" />
 
-        <ImageButton
-            android:id="@+id/widget_btn_play_pause"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:background="@drawable/widget_play_circle_bg"
-            android:contentDescription="@string/widget_play_pause_desc"
-            android:padding="10dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_cadence_play" />
+        <FrameLayout
+            android:layout_width="36dp"
+            android:layout_height="36dp">
+
+            <ImageView
+                android:id="@+id/widget_play_btn_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_play_pill_bg"
+                android:tint="@color/widget_play_bg" />
+
+            <ImageButton
+                android:id="@+id/widget_btn_play_pause"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/widget_play_pause_desc"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_cadence_play"
+                android:tint="@color/widget_play_fg" />
+        </FrameLayout>
 
         <ImageButton
             android:id="@+id/widget_btn_next"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginStart="14dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="18dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/widget_next_desc"
-            android:padding="9dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_cadence_next" />
     </LinearLayout>

@@ -30,8 +30,12 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { useCoarsePlaybackProgress } from '../hooks/useCoarsePlaybackProgress';
+import { useHorizontalSwipeNavigation } from '../hooks/useHorizontalSwipeNavigation';
 import { usePlaybackProgress } from '../hooks/usePlaybackProgress';
 import { useSwipeDownDismiss } from '../hooks/useSwipeDownDismiss';
+import { playbackBridge } from '../services/playbackBridge';
+import { HORIZONTAL_ARTWORK_SWIPE_DISTANCE_PX } from '../utils/swipeNavigation';
 import type {
   LyricsTextSize,
   ParsedLyrics,
@@ -109,7 +113,23 @@ interface NowPlayingModalProps {
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 const SLEEP_OPTIONS = [15, 30, 45, 60];
 
-const NowPlayingScrubBar = memo(function NowPlayingScrubBar({
+const NowPlayingTimeReadout = memo(function NowPlayingTimeReadout() {
+  const { positionSec } = useCoarsePlaybackProgress();
+  return <span>{formatTimecode(positionSec)}</span>;
+});
+
+const NowPlayingDurationReadout = memo(function NowPlayingDurationReadout({
+  trackDurationSec,
+}: {
+  trackDurationSec: number;
+}) {
+  const { durationSec } = useCoarsePlaybackProgress();
+  const effectiveDuration =
+    durationSec > 0 ? durationSec : trackDurationSec || 0;
+  return <span>{formatTimecode(effectiveDuration)}</span>;
+});
+
+const NowPlayingRangeInput = memo(function NowPlayingRangeInput({
   trackDurationSec,
   onSeek,
 }: {
@@ -117,30 +137,46 @@ const NowPlayingScrubBar = memo(function NowPlayingScrubBar({
   onSeek: (sec: number) => void;
 }) {
   const { positionSec, durationSec } = usePlaybackProgress();
-  const effectiveDuration = durationSec > 0 ? durationSec : trackDurationSec;
+  const effectiveDuration =
+    durationSec > 0 ? durationSec : trackDurationSec || 0;
   const progressPct =
     effectiveDuration > 0
       ? Math.min(100, (positionSec / effectiveDuration) * 100)
       : 0;
 
   return (
-    <div className="space-y-1.5">
-      <input
-        type="range"
-        min={0}
-        max={effectiveDuration || 1}
-        step={0.1}
-        value={Math.min(positionSec, effectiveDuration || 1)}
-        onChange={(e) => onSeek(Number(e.target.value))}
-        aria-label="Seek playback position"
-        style={{
-          background: `linear-gradient(to right, var(--accent) ${progressPct}%, rgba(160,160,175,0.28) ${progressPct}%)`,
-        }}
-        className="studio-range w-full h-1.5 rounded-full"
+    <input
+      type="range"
+      min={0}
+      max={effectiveDuration || 1}
+      step={0.1}
+      value={Math.min(positionSec, effectiveDuration || 1)}
+      onChange={(e) => onSeek(Number(e.target.value))}
+      aria-label="Seek track progress"
+      style={{
+        background: `linear-gradient(to right, var(--accent) ${progressPct}%, rgba(160,160,175,0.28) ${progressPct}%)`,
+      }}
+      className="studio-range w-full h-1.5 rounded-full"
+    />
+  );
+});
+
+const NowPlayingProgressScrubber = memo(function NowPlayingProgressScrubber({
+  trackDurationSec,
+  onSeek,
+}: {
+  trackDurationSec: number;
+  onSeek: (sec: number) => void;
+}) {
+  return (
+    <div className="space-y-1.5 contain-layout-style">
+      <NowPlayingRangeInput
+        trackDurationSec={trackDurationSec}
+        onSeek={onSeek}
       />
-      <div className="flex justify-between font-mono text-xs tabular-nums text-[#5C5C66] dark:text-[#B4B4C2]">
-        <span>{formatTimecode(positionSec)}</span>
-        <span>{formatTimecode(effectiveDuration)}</span>
+      <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-[#5C5C66] dark:text-white/60">
+        <NowPlayingTimeReadout />
+        <NowPlayingDurationReadout trackDurationSec={trackDurationSec} />
       </div>
     </div>
   );
@@ -168,7 +204,7 @@ const BookmarkPopoverPanel = memo(function BookmarkPopoverPanel({
   onOpenAllBookmarks?: () => void;
   onClosePopover: () => void;
 }) {
-  const { positionSec } = usePlaybackProgress();
+  const { positionSec } = useCoarsePlaybackProgress();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
 
@@ -187,7 +223,7 @@ const BookmarkPopoverPanel = memo(function BookmarkPopoverPanel({
     <div
       role="dialog"
       aria-label="Track playback bookmarks"
-      className="absolute bottom-11 right-0 z-30 w-72 sm:w-80 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-2xl p-3.5 space-y-3 text-xs"
+      className="absolute bottom-[calc(100%+8px)] right-0 z-30 w-full max-w-[340px] sm:w-80 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] shadow-2xl p-3.5 space-y-3 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -209,7 +245,7 @@ const BookmarkPopoverPanel = memo(function BookmarkPopoverPanel({
           placeholder={`Label (default: Moment @ ${formatTimecode(positionSec)})`}
           aria-label="New bookmark title"
           maxLength={120}
-          className="w-full h-8 px-2.5 rounded-lg bg-[#F4F4F8] dark:bg-[#0D0D11] border border-black/[0.08] dark:border-white/[0.1] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+          className="w-full h-8 px-2.5 rounded-lg bg-[#F4F4F8] dark:bg-[#0D0D11] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
         />
         <input
           type="text"
@@ -221,7 +257,7 @@ const BookmarkPopoverPanel = memo(function BookmarkPopoverPanel({
           placeholder="Optional note (solo, chorus, chapter...)"
           aria-label="New bookmark description"
           maxLength={300}
-          className="w-full h-8 px-2.5 rounded-lg bg-[#F4F4F8] dark:bg-[#0D0D11] border border-black/[0.08] dark:border-white/[0.1] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+          className="w-full h-8 px-2.5 rounded-lg bg-[#F4F4F8] dark:bg-[#0D0D11] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
         />
         <button
           type="button"
@@ -233,7 +269,7 @@ const BookmarkPopoverPanel = memo(function BookmarkPopoverPanel({
       </div>
 
       {bookmarksForTrack.length > 0 && (
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] space-y-1.5 max-h-36 overflow-y-auto">
+        <div className="pt-2 border-t hairline-border-t border-black/[0.06] dark:border-white/[0.08] space-y-1.5 max-h-36 overflow-y-auto">
           <div className="flex items-center justify-between text-[11px] text-[#5C5C66] dark:text-[#9A9AA6]">
             <span>On This Track ({bookmarksForTrack.length})</span>
             {onOpenAllBookmarks && (
@@ -316,13 +352,14 @@ const NowPlayingLyricsPanel = memo(function NowPlayingLyricsPanel({
   onAssociateLyricsFile: (track: Track) => void;
   onClearCustomLyrics: (track: Track) => void;
 }) {
-  const { positionSec } = usePlaybackProgress();
+  const { positionSec } = useCoarsePlaybackProgress();
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const programmaticUntilRef = useRef<number>(0);
   const expectedTargetTopRef = useRef<number | null>(null);
   const prevPositionSecRef = useRef<number>(positionSec);
   const prevTrackIdRef = useRef<string>(track.id);
   const prevVisibleRef = useRef<boolean>(false);
+  const prevActiveIndexRef = useRef<number>(-1);
 
   const activeLyricIndex = useMemo(
     () =>
@@ -424,10 +461,12 @@ const NowPlayingLyricsPanel = memo(function NowPlayingLyricsPanel({
     );
     const trackChanged = prevTrackIdRef.current !== track.id;
     const justBecameVisible = isActiveVisible && !prevVisibleRef.current;
+    const activeIndexChanged = prevActiveIndexRef.current !== activeLyricIndex;
 
     prevPositionSecRef.current = positionSec;
     prevTrackIdRef.current = track.id;
     prevVisibleRef.current = isActiveVisible;
+    prevActiveIndexRef.current = activeLyricIndex;
 
     if (!isActiveVisible) return;
 
@@ -451,6 +490,15 @@ const NowPlayingLyricsPanel = memo(function NowPlayingLyricsPanel({
     }
 
     if (autoScrollPaused && !seekJumped && !trackChanged && !justBecameVisible) {
+      return;
+    }
+
+    if (
+      !justBecameVisible &&
+      !trackChanged &&
+      !seekJumped &&
+      !activeIndexChanged
+    ) {
       return;
     }
 
@@ -489,7 +537,7 @@ const NowPlayingLyricsPanel = memo(function NowPlayingLyricsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-black/[0.07] dark:border-white/[0.08]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b hairline-border-b border-black/[0.07] dark:border-white/[0.08]">
         <div className="min-w-0">
           <p className="text-base font-bold truncate">{track.title}</p>
           <p className="text-xs text-[#5C5C66] dark:text-[#B4B4C2]">
@@ -519,7 +567,7 @@ const NowPlayingLyricsPanel = memo(function NowPlayingLyricsPanel({
           <button
             type="button"
             onClick={() => onAssociateLyricsFile(track)}
-            className="h-8 px-3.5 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] text-xs font-medium inline-flex items-center gap-1.5"
+            className="h-8 px-3.5 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] text-xs font-medium inline-flex items-center gap-1.5"
           >
             <Upload className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>Load .LRC</span>
@@ -530,7 +578,7 @@ const NowPlayingLyricsPanel = memo(function NowPlayingLyricsPanel({
               type="button"
               onClick={() => onClearCustomLyrics(track)}
               aria-label="Clear custom lyrics for this track"
-              className="h-8 px-3 rounded-full border border-black/[0.08] dark:border-white/[0.12] text-xs text-[#5C5C66] dark:text-[#B4B4C2] hover:text-red-500 inline-flex items-center gap-1"
+              className="h-8 px-3 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.12] text-xs text-[#5C5C66] dark:text-[#B4B4C2] hover:text-red-500 inline-flex items-center gap-1"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Clear</span>
@@ -578,7 +626,7 @@ const NowPlayingLyricsPanel = memo(function NowPlayingLyricsPanel({
                     onSeek(line.timeSec);
                   }
                 }}
-                className={`block w-full text-left py-2.5 px-4 rounded-2xl transition-all duration-200 leading-snug ${
+                className={`block w-full text-left py-2.5 px-4 rounded-2xl transition-[background-color,color,opacity] duration-200 leading-snug ${
                   isActive ? activeSizeClass : inactiveSizeClass
                 }`}
               >
@@ -646,6 +694,7 @@ export const NowPlayingModal = memo(function NowPlayingModal({
   );
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const artworkFrameRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const mobileLyricsScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileQueueScrollRef = useRef<HTMLDivElement | null>(null);
@@ -662,6 +711,16 @@ export const NowPlayingModal = memo(function NowPlayingModal({
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
   }, []);
+
+  const isPlayerStageVisible =
+    isOpen && Boolean(track) && (isDesktopViewport || panel === 'player');
+
+  useEffect(() => {
+    playbackBridge.setNowPlayingVisible(isPlayerStageVisible);
+    return () => {
+      playbackBridge.setNowPlayingVisible(false);
+    };
+  }, [isPlayerStageVisible]);
 
   const activeMobileScrollRef = useMemo(() => {
     if (isDesktopViewport) return scrollContainerRef;
@@ -683,6 +742,22 @@ export const NowPlayingModal = memo(function NowPlayingModal({
     distanceThresholdPx: 100,
     velocityThreshold: 0.52,
     mode: 'dismiss',
+  });
+
+  const artworkSwipe = useHorizontalSwipeNavigation({
+    enabled:
+      isOpen &&
+      Boolean(track) &&
+      openPopover === null &&
+      (panel === 'player' || isDesktopViewport),
+    canSwipeLeft: true,
+    canSwipeRight: true,
+    boundaryRef: artworkFrameRef,
+    distanceThresholdPx: HORIZONTAL_ARTWORK_SWIPE_DISTANCE_PX,
+    ignoreHorizontalScrollers: false,
+    maxDragPx: 64,
+    onSwipeLeft: onNext,
+    onSwipeRight: onPrev,
   });
 
   useEffect(() => {
@@ -781,10 +856,17 @@ export const NowPlayingModal = memo(function NowPlayingModal({
     }
   }, []);
 
+  const replayGainAdjustment = useMemo(() => {
+    if (!replayGainSettings || !track) return null;
+    const rg = computeReplayGainAdjustment(track, replayGainSettings);
+    return rg.active ? rg : null;
+  }, [track, replayGainSettings]);
+
   if (!isOpen || !track) return null;
 
   const RepeatIcon = repeatMode === 'one' ? Repeat1 : Repeat;
   const sleepCountdown = formatRemainingSleepTimer(sleepTimerEndAtMs, nowMs);
+  const sleepBadgeLabel = sleepCountdown || 'Timer';
 
   const sheetTranslateY =
     !entered && !swipe.isClosing && swipe.dragOffsetPx === 0
@@ -835,19 +917,19 @@ export const NowPlayingModal = memo(function NowPlayingModal({
       <div
         data-drag-handle="true"
         onPointerDown={swipe.onHandlePointerDown}
-        className="relative z-10 px-3 sm:px-8 pb-2.5 pt-1.5 lg:pt-4 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0"
+        className="relative z-10 px-4 sm:px-8 pb-2 pt-1.5 lg:pt-4 flex items-center justify-between gap-2 shrink-0"
       >
         <button
           type="button"
           onClick={swipe.triggerAnimatedDismiss}
           aria-label="Close Now Playing"
-          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#111114] dark:text-white hover:bg-black/[0.1] dark:hover:bg-white/[0.14] shrink-0 transition-colors"
+          className="w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#111114] dark:text-white hover:bg-black/[0.1] dark:hover:bg-white/[0.14] shrink-0 transition-colors"
         >
           <ChevronDown className="w-5 h-5" />
         </button>
 
-        {/* Mobile Sub-view Switcher */}
-        <div className="lg:hidden flex items-center gap-0.5 p-1 bg-black/[0.06] dark:bg-white/[0.08] backdrop-blur-md rounded-full min-w-0">
+        {/* Tablet Sub-view Switcher (inline at sm..lg) */}
+        <div className="hidden sm:flex lg:hidden items-center gap-0.5 p-1 bg-black/[0.06] dark:bg-white/[0.08] backdrop-blur-md rounded-full min-w-0">
           {[
             { id: 'player' as const, label: 'Player' },
             { id: 'lyrics' as const, label: 'Lyrics' },
@@ -857,7 +939,7 @@ export const NowPlayingModal = memo(function NowPlayingModal({
               key={tab.id}
               type="button"
               onClick={() => setPanel(tab.id)}
-              className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
                 panel === tab.id
                   ? 'bg-white dark:bg-[#23232C] text-[#111114] dark:text-white shadow-xs'
                   : 'text-[#5C5C66] dark:text-white/65'
@@ -874,13 +956,13 @@ export const NowPlayingModal = memo(function NowPlayingModal({
           <span>Cadence Stage · {track.formatLabel}</span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => onSelectCustomCover(track)}
             aria-label="Set custom artwork"
             title="Set custom artwork"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#111114] dark:text-white/85 hover:bg-black/[0.1] dark:hover:bg-white/[0.14] transition-colors"
+            className="hidden sm:flex w-10 h-10 rounded-full items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#111114] dark:text-white/85 hover:bg-black/[0.1] dark:hover:bg-white/[0.14] transition-colors"
           >
             <ImagePlus className="w-4 h-4" />
           </button>
@@ -888,7 +970,8 @@ export const NowPlayingModal = memo(function NowPlayingModal({
             type="button"
             onClick={() => onShowDetails(track)}
             aria-label="Track details"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#111114] dark:text-white/85 hover:bg-black/[0.1] dark:hover:bg-white/[0.14] transition-colors"
+            title="Track details"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#111114] dark:text-white/85 hover:bg-black/[0.1] dark:hover:bg-white/[0.14] transition-colors"
           >
             <Info className="w-4 h-4" />
           </button>
@@ -896,28 +979,64 @@ export const NowPlayingModal = memo(function NowPlayingModal({
             type="button"
             onClick={() => onShareTrack(track)}
             aria-label="Share track"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#111114] dark:text-white/85 hover:bg-black/[0.1] dark:hover:bg-white/[0.14] transition-colors"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#111114] dark:text-white/85 hover:bg-black/[0.1] dark:hover:bg-white/[0.14] transition-colors"
           >
             <Share2 className="w-4 h-4" />
           </button>
         </div>
       </div>
 
+      {/* Narrow Mobile Sub-view Switcher (<640px) */}
+      <div className="relative z-10 sm:hidden px-4 pb-2 flex justify-center shrink-0">
+        <div className="inline-flex items-center gap-0.5 p-1 bg-black/[0.06] dark:bg-white/[0.08] backdrop-blur-md rounded-full">
+          {[
+            { id: 'player' as const, label: 'Player' },
+            { id: 'lyrics' as const, label: 'Lyrics' },
+            { id: 'queue' as const, label: `Queue (${queueTracks.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setPanel(tab.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+                panel === tab.id
+                  ? 'bg-white dark:bg-[#23232C] text-[#111114] dark:text-white shadow-xs'
+                  : 'text-[#5C5C66] dark:text-white/65'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Main Content Stage (Desktop Split-Stage / Mobile Single-Stage) */}
-      <div className="relative z-10 flex-1 min-h-0 max-w-6xl w-full mx-auto px-5 sm:px-8 lg:px-12 flex flex-col lg:justify-center overflow-hidden">
-        <div className="w-full h-full lg:h-auto lg:grid lg:grid-cols-[1.02fr_0.98fr] lg:gap-12 lg:items-center min-h-0 flex flex-col">
-          {/* Left Stage / Mobile Player (my-auto avoids top clipping when content exceeds height) */}
+      <div className="relative z-10 flex-1 min-h-0 max-w-6xl w-full mx-auto px-4 sm:px-8 lg:px-12 flex flex-col lg:justify-center overflow-hidden">
+        <div className="w-full h-full lg:h-auto min-h-0 flex flex-col lg:grid lg:grid-cols-[1.02fr_0.98fr] lg:gap-12 lg:items-center">
+          {/* Left Stage / Mobile Player */}
           <div
             ref={scrollContainerRef}
             className={`${
               panel === 'player' ? 'flex' : 'hidden lg:flex'
             } flex-1 lg:flex-initial min-h-0 flex-col overflow-y-auto lg:overflow-visible overscroll-contain py-2 sm:py-4 w-full`}
           >
-            <div className="my-auto max-w-[430px] w-full mx-auto space-y-4 sm:space-y-5">
-              {/* Sharp Uncropped Centered Album Artwork */}
+            <div className="my-auto w-full mx-auto space-y-3.5 sm:space-y-4 max-w-[476px]">
+              {/* Sharp Uncropped Centered Album Artwork (Swipe Left -> Next, Swipe Right -> Previous) */}
               <div
+                ref={artworkFrameRef}
                 data-testid="now-playing-artwork-frame"
-                className="relative aspect-square w-full max-w-[min(276px,66vw,34dvh)] sm:max-w-[min(340px,42dvh)] lg:max-w-[min(390px,46dvh)] mx-auto rounded-3xl overflow-hidden bg-white dark:bg-[#16161B] shadow-[0_28px_56px_-16px_rgba(0,0,0,0.42)] ring-1 ring-black/[0.08] dark:ring-white/[0.14]"
+                {...artworkSwipe.bindHorizontalSwipeHandlers}
+                style={{
+                  transform:
+                    artworkSwipe.dragOffsetX !== 0
+                      ? `translate3d(${artworkSwipe.dragOffsetX}px, 0, 0)`
+                      : undefined,
+                  transition: artworkSwipe.isDragging
+                    ? 'none'
+                    : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  willChange: artworkSwipe.isDragging ? 'transform' : 'auto',
+                }}
+                className="relative aspect-square w-full mx-auto rounded-3xl overflow-hidden bg-white dark:bg-[#16161B] shadow-[0_28px_56px_-16px_rgba(0,0,0,0.42)] ring-1 ring-black/[0.08] dark:ring-white/[0.14] touch-pan-y select-none cursor-grab active:cursor-grabbing max-w-[min(264px,64vw,31dvh)] sm:max-w-[min(330px,40dvh)] lg:max-w-[min(380px,44dvh)]"
               >
                 <CoverArt
                   src={track.artworkUrl}
@@ -925,7 +1044,7 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                   size="lg"
                   fit="contain"
                   priority="high"
-                  className="w-full h-full"
+                  className="w-full h-full pointer-events-none"
                 />
               </div>
 
@@ -945,21 +1064,15 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                         ? 'Device Storage'
                         : 'Offline Import'}
                     </span>
-                    {replayGainSettings &&
-                      (() => {
-                        const rg = computeReplayGainAdjustment(
-                          track,
-                          replayGainSettings
-                        );
-                        if (!rg.active) return null;
-                        return (
-                          <span className="px-1.5 py-0.5 rounded bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-ink)] font-semibold">
-                            RG {rg.appliedGainDb >= 0 ? '+' : ''}
-                            {rg.appliedGainDb.toFixed(1)} dB
-                            {rg.source === 'fallback-estimated' ? ' (Est)' : ''}
-                          </span>
-                        );
-                      })()}
+                    {replayGainAdjustment && (
+                      <span className="px-1.5 py-0.5 rounded bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-ink)] font-semibold">
+                        RG {replayGainAdjustment.appliedGainDb >= 0 ? '+' : ''}
+                        {replayGainAdjustment.appliedGainDb.toFixed(1)} dB
+                        {replayGainAdjustment.source === 'fallback-estimated'
+                          ? ' (Est)'
+                          : ''}
+                      </span>
+                    )}
                   </p>
                 </div>
 
@@ -970,10 +1083,10 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                     isFavorite ? 'Remove from favorites' : 'Add to favorites'
                   }
                   aria-pressed={isFavorite}
-                  className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center shrink-0 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="min-w-[48px] min-h-[48px] rounded-full flex items-center justify-center shrink-0 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
                 >
                   <Heart
-                    className={`w-5 h-5 ${
+                    className={`w-[22px] h-[22px] ${
                       isFavorite
                         ? 'fill-[var(--accent)] text-[var(--accent-ink)]'
                         : 'text-[#5C5C66] dark:text-white/70'
@@ -982,8 +1095,8 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                 </button>
               </div>
 
-              {/* Scrub Bar */}
-              <NowPlayingScrubBar
+              {/* Smooth Range Scrubber */}
+              <NowPlayingProgressScrubber
                 trackDurationSec={track.durationSec}
                 onSeek={onSeek}
               />
@@ -995,34 +1108,34 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                   onClick={onToggleShuffle}
                   aria-label="Toggle shuffle"
                   aria-pressed={shuffle}
-                  className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors ${
+                  className={`min-w-[48px] min-h-[48px] flex items-center justify-center rounded-full transition-colors ${
                     shuffle
                       ? 'text-[var(--accent-ink)] bg-[rgba(var(--accent-rgb),0.15)]'
                       : 'text-[#5C5C66] dark:text-white/70 hover:text-[#111114] dark:hover:text-white'
                   }`}
                 >
-                  <Shuffle className="w-5 h-5" />
+                  <Shuffle className="w-[21px] h-[21px]" />
                 </button>
 
                 <button
                   type="button"
                   onClick={onPrev}
                   aria-label="Previous track"
-                  className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-full hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
                 >
-                  <SkipBack className="w-6 h-6 fill-current" />
+                  <SkipBack className="w-[26px] h-[26px] fill-current" />
                 </button>
 
                 <button
                   type="button"
                   onClick={onTogglePlayPause}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
-                  className="w-[66px] h-[66px] rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] flex items-center justify-center shadow-[0_12px_30px_rgba(var(--accent-rgb),0.42)] transition-transform active:scale-95"
+                  className="w-[72px] h-[72px] rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] flex items-center justify-center shadow-[0_12px_30px_rgba(var(--accent-rgb),0.42)] transition-transform active:scale-95"
                 >
                   {isPlaying ? (
-                    <Pause className="w-7 h-7 fill-current" />
+                    <Pause className="w-8 h-8 fill-current" />
                   ) : (
-                    <Play className="w-7 h-7 fill-current ml-0.5" />
+                    <Play className="w-8 h-8 fill-current ml-0.5" />
                   )}
                 </button>
 
@@ -1030,140 +1143,136 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                   type="button"
                   onClick={onNext}
                   aria-label="Next track"
-                  className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-full hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
                 >
-                  <SkipForward className="w-6 h-6 fill-current" />
+                  <SkipForward className="w-[26px] h-[26px] fill-current" />
                 </button>
 
                 <button
                   type="button"
                   onClick={onCycleRepeat}
                   aria-label={`Repeat mode: ${repeatMode}`}
-                  className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors ${
+                  className={`min-w-[48px] min-h-[48px] flex items-center justify-center rounded-full transition-colors ${
                     repeatMode !== 'off'
                       ? 'text-[var(--accent-ink)] bg-[rgba(var(--accent-rgb),0.15)]'
                       : 'text-[#5C5C66] dark:text-white/70 hover:text-[#111114] dark:hover:text-white'
                   }`}
                 >
-                  <RepeatIcon className="w-5 h-5" />
+                  <RepeatIcon className="w-[21px] h-[21px]" />
                 </button>
               </div>
 
               {/* Clean 4-Item Secondary Utility Bar */}
               <div
                 aria-label="Secondary playback tools"
-                className="pt-3 border-t border-black/[0.07] dark:border-white/[0.08] grid grid-cols-4 gap-1.5 sm:gap-2 text-[11px] sm:text-xs"
+                data-np-popover="true"
+                className="relative pt-3 border-t hairline-border-t border-black/[0.07] dark:border-white/[0.08] grid grid-cols-4 gap-2 text-xs"
               >
                 {/* Speed Popover */}
-                <div className="relative" data-np-popover="true">
-                  <button
-                    type="button"
-                    aria-label="Playback speed"
-                    aria-expanded={openPopover === 'speed'}
-                    onClick={() =>
-                      setOpenPopover((p) => (p === 'speed' ? null : 'speed'))
-                    }
-                    className={`w-full h-9 px-1.5 sm:px-2.5 rounded-full border text-[11px] sm:text-xs font-mono inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
-                      playbackSpeed !== 1
-                        ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-ink)]'
-                        : 'border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] text-[#111114] dark:text-white'
-                    }`}
-                  >
-                    <Gauge className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{playbackSpeed}x</span>
-                  </button>
+                <button
+                  type="button"
+                  aria-label="Playback speed"
+                  aria-expanded={openPopover === 'speed'}
+                  onClick={() =>
+                    setOpenPopover((p) => (p === 'speed' ? null : 'speed'))
+                  }
+                  className={`min-w-0 w-full h-10 sm:h-11 px-1.5 sm:px-2.5 rounded-2xl border hairline-border text-[11px] sm:text-xs font-mono inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
+                    playbackSpeed !== 1
+                      ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-ink)]'
+                      : 'border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] text-[#111114] dark:text-white'
+                  }`}
+                >
+                  <Gauge className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="truncate">{playbackSpeed}x</span>
+                </button>
 
-                  {openPopover === 'speed' && (
-                    <div
-                      role="menu"
-                      aria-label="Select playback speed"
-                      className="absolute bottom-11 left-0 z-30 w-32 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5"
-                    >
-                      {SPEED_OPTIONS.map((sp) => (
-                        <button
-                          key={sp}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={playbackSpeed === sp}
-                          onClick={() => {
-                            onChangeSpeed(sp);
-                            setOpenPopover(null);
-                          }}
-                          className="w-full px-3 py-2 text-left font-mono text-xs flex items-center justify-between hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-                        >
-                          <span>{sp}x</span>
-                          {playbackSpeed === sp && (
-                            <Check className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                {openPopover === 'speed' && (
+                  <div
+                    role="menu"
+                    aria-label="Select playback speed"
+                    className="absolute bottom-[calc(100%+8px)] left-0 z-30 w-36 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5"
+                  >
+                    {SPEED_OPTIONS.map((sp) => (
+                      <button
+                        key={sp}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={playbackSpeed === sp}
+                        onClick={() => {
+                          onChangeSpeed(sp);
+                          setOpenPopover(null);
+                        }}
+                        className="w-full px-3.5 py-2 text-left font-mono text-xs flex items-center justify-between hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      >
+                        <span>{sp}x</span>
+                        {playbackSpeed === sp && (
+                          <Check className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {/* Sleep Timer Popover */}
-                <div className="relative" data-np-popover="true">
-                  <button
-                    type="button"
-                    aria-label="Sleep timer"
-                    aria-expanded={openPopover === 'sleep'}
-                    onClick={() =>
-                      setOpenPopover((p) => (p === 'sleep' ? null : 'sleep'))
-                    }
-                    className={`w-full h-9 px-1.5 sm:px-2.5 rounded-full border text-[11px] sm:text-xs font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
-                      sleepCountdown
-                        ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-ink)] font-mono'
-                        : 'border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] text-[#111114] dark:text-white'
-                    }`}
+                <button
+                  type="button"
+                  aria-label="Sleep timer"
+                  aria-expanded={openPopover === 'sleep'}
+                  onClick={() =>
+                    setOpenPopover((p) => (p === 'sleep' ? null : 'sleep'))
+                  }
+                  className={`min-w-0 w-full h-10 sm:h-11 px-1.5 sm:px-2.5 rounded-2xl border hairline-border text-[11px] sm:text-xs font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
+                    sleepCountdown
+                      ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-ink)] font-mono'
+                      : 'border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] text-[#111114] dark:text-white'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="truncate">{sleepBadgeLabel}</span>
+                </button>
+
+                {openPopover === 'sleep' && (
+                  <div
+                    role="menu"
+                    aria-label="Select sleep timer duration"
+                    className="absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 sm:left-[26%] sm:translate-x-0 z-30 w-44 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5"
                   >
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {sleepCountdown ? sleepCountdown : 'Timer'}
-                    </span>
-                  </button>
+                    {SLEEP_OPTIONS.map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onSetSleepTimer(mins);
+                          setOpenPopover(null);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      >
+                        {mins} minutes
+                      </button>
+                    ))}
+                    {sleepCountdown && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onSetSleepTimer(0);
+                          setOpenPopover(null);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-red-500 border-t hairline-border-t border-black/[0.06] dark:border-white/[0.07] mt-1 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      >
+                        Cancel Sleep Timer
+                      </button>
+                    )}
+                  </div>
+                )}
 
-                  {openPopover === 'sleep' && (
-                    <div
-                      role="menu"
-                      aria-label="Select sleep timer duration"
-                      className="absolute bottom-11 left-0 z-30 w-40 rounded-2xl bg-white/95 dark:bg-[#191921]/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-2xl py-1.5"
-                    >
-                      {SLEEP_OPTIONS.map((mins) => (
-                        <button
-                          key={mins}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onSetSleepTimer(mins);
-                            setOpenPopover(null);
-                          }}
-                          className="w-full px-3 py-2 text-left text-xs hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-                        >
-                          {mins} minutes
-                        </button>
-                      ))}
-                      {sleepCountdown && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onSetSleepTimer(-1);
-                            setOpenPopover(null);
-                          }}
-                          className="w-full px-3 py-2 text-left text-xs text-red-500 border-t border-black/[0.06] dark:border-white/[0.07] mt-1 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-                        >
-                          Cancel Timer
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Bookmarks Popover */}
+                {/* Bookmarks / Save Popover */}
                 {onCreateBookmark ? (
-                  <div className="relative" data-np-popover="true">
+                  <>
                     <button
                       type="button"
+                      data-testid="now-playing-save-button"
                       aria-label="Track bookmarks"
                       aria-expanded={openPopover === 'bookmark'}
                       onClick={() =>
@@ -1171,22 +1280,17 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                           p === 'bookmark' ? null : 'bookmark'
                         )
                       }
-                      className={`w-full h-9 px-1.5 sm:px-2.5 rounded-full border text-[11px] sm:text-xs font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
+                      className={`min-w-0 w-full h-10 sm:h-11 px-1.5 sm:px-2.5 rounded-2xl border hairline-border text-[11px] sm:text-xs font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
                         bookmarksForTrack.length > 0
                           ? 'border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-ink)]'
                           : 'border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] text-[#111114] dark:text-white'
                       }`}
                     >
-                      <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                      <span className="sm:hidden truncate">
+                      <Bookmark className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                      <span className="truncate">
                         {bookmarksForTrack.length > 0
                           ? `Save (${bookmarksForTrack.length})`
                           : 'Save'}
-                      </span>
-                      <span className="hidden sm:inline truncate">
-                        {bookmarksForTrack.length > 0
-                          ? `Saved (${bookmarksForTrack.length})`
-                          : 'Bookmark'}
                       </span>
                     </button>
 
@@ -1208,14 +1312,14 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                         onClosePopover={() => setOpenPopover(null)}
                       />
                     )}
-                  </div>
+                  </>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setPanel('lyrics')}
-                    className="h-9 px-2 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] inline-flex items-center justify-center gap-1.5 font-medium"
+                    className="min-w-0 w-full h-10 sm:h-11 px-1.5 sm:px-3 rounded-2xl border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] inline-flex items-center justify-center gap-1.5 font-medium"
                   >
-                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                     <span className="truncate">Lyrics</span>
                   </button>
                 )}
@@ -1228,19 +1332,19 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                     handleCloseClean();
                     onOpenEq();
                   }}
-                  className="w-full h-9 px-1.5 sm:px-2.5 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] inline-flex items-center justify-center gap-1 sm:gap-1.5 font-medium hover:border-[var(--accent)] transition-colors"
+                  className="min-w-0 w-full h-10 sm:h-11 px-1.5 sm:px-2.5 rounded-2xl border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.07] text-[11px] sm:text-xs inline-flex items-center justify-center gap-1 sm:gap-1.5 font-medium hover:border-[var(--accent)] transition-colors"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
-                  <span className="sm:hidden">EQ</span>
-                  <span className="hidden sm:inline">Equalizer</span>
+                  <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--accent-ink)] shrink-0" />
+                  <span className="sm:hidden truncate">EQ</span>
+                  <span className="hidden sm:inline truncate">Equalizer</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Desktop Right Frosted Glass Side Stage (Simultaneous Lyrics + Queue) */}
-          <div className="hidden lg:flex flex-col h-[min(600px,calc(100vh-140px))] rounded-3xl bg-white/60 dark:bg-black/35 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.12)] overflow-hidden">
-            <div className="px-6 py-4 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-4 shrink-0">
+          {/* Desktop Right Frosted Glass Side Stage */}
+          <div className="hidden lg:flex flex-col h-[min(600px,calc(100vh-140px))] rounded-3xl bg-white/60 dark:bg-black/35 backdrop-blur-2xl border hairline-border border-black/[0.08] dark:border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.12)] overflow-hidden">
+            <div className="px-6 py-4 border-b hairline-border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-4 shrink-0">
               <div className="flex items-center gap-1 p-1 rounded-full bg-black/[0.05] dark:bg-white/[0.08]">
                 <button
                   type="button"
@@ -1292,7 +1396,7 @@ export const NowPlayingModal = memo(function NowPlayingModal({
                   onClearCustomLyrics={onClearCustomLyrics}
                 />
               ) : (
-                <ul className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+                <ul className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.06]">
                   {queueTracks.map((qt, idx) => {
                     const active = qt.id === track.id;
                     return (
@@ -1376,13 +1480,13 @@ export const NowPlayingModal = memo(function NowPlayingModal({
               data-testid="mobile-queue-scroll"
               className="lg:hidden flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 pb-10 space-y-3"
             >
-              <div className="flex items-center gap-2 pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <div className="flex items-center gap-2 pb-3 border-b hairline-border-b border-black/[0.06] dark:border-white/[0.08]">
                 <ListOrdered className="w-4 h-4 text-[var(--accent-ink)]" />
                 <h2 className="text-sm font-semibold">
                   Up Next ({queueTracks.length})
                 </h2>
               </div>
-              <ul className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+              <ul className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.06]">
                 {queueTracks.map((qt, idx) => {
                   const active = qt.id === track.id;
                   return (

@@ -18,6 +18,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useCoarsePlaybackProgress } from '../hooks/useCoarsePlaybackProgress';
 import { usePlaybackProgress } from '../hooks/usePlaybackProgress';
 import type { RepeatMode, Track, ViewTab } from '../types/music';
 import { formatTimecode } from '../utils/musicLogic';
@@ -48,7 +49,31 @@ interface PlayerBarProps {
   onSelectView: (view: ViewTab) => void;
 }
 
-const DesktopProgressScrubber = memo(function DesktopProgressScrubber({
+const DesktopCurrentTimeReadout = memo(function DesktopCurrentTimeReadout() {
+  const { positionSec } = useCoarsePlaybackProgress();
+  return (
+    <span className="font-mono text-[11px] tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] w-11 text-right shrink-0">
+      {formatTimecode(positionSec)}
+    </span>
+  );
+});
+
+const DesktopDurationReadout = memo(function DesktopDurationReadout({
+  trackDurationSec,
+}: {
+  trackDurationSec: number;
+}) {
+  const { durationSec } = useCoarsePlaybackProgress();
+  const effectiveDuration =
+    durationSec > 0 ? durationSec : trackDurationSec || 0;
+  return (
+    <span className="font-mono text-[11px] tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] w-11 shrink-0">
+      {formatTimecode(effectiveDuration)}
+    </span>
+  );
+});
+
+const DesktopProgressRange = memo(function DesktopProgressRange({
   trackDurationSec,
   hasTrack,
   onSeek,
@@ -66,27 +91,41 @@ const DesktopProgressScrubber = memo(function DesktopProgressScrubber({
       : 0;
 
   return (
-    <div className="flex items-center gap-2.5 w-full">
-      <span className="font-mono text-[11px] tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] w-11 text-right shrink-0">
-        {formatTimecode(positionSec)}
-      </span>
-      <input
-        type="range"
-        min={0}
-        max={effectiveDuration || 1}
-        step={0.1}
-        value={Math.min(positionSec, effectiveDuration || 1)}
-        disabled={!hasTrack}
-        onChange={(e) => onSeek(Number(e.target.value))}
-        aria-label="Seek playback position"
-        style={{
-          background: `linear-gradient(to right, var(--accent) ${progressPct}%, rgba(160,160,170,0.24) ${progressPct}%)`,
-        }}
-        className="studio-range flex-1 h-1 rounded-full disabled:opacity-40"
+    <input
+      type="range"
+      min={0}
+      max={effectiveDuration || 1}
+      step={0.1}
+      value={Math.min(positionSec, effectiveDuration || 1)}
+      disabled={!hasTrack}
+      onChange={(e) => onSeek(Number(e.target.value))}
+      aria-label="Seek playback position"
+      style={{
+        background: `linear-gradient(to right, var(--accent) ${progressPct}%, rgba(160,160,170,0.24) ${progressPct}%)`,
+      }}
+      className="studio-range flex-1 h-1 rounded-full disabled:opacity-40"
+    />
+  );
+});
+
+const DesktopProgressScrubber = memo(function DesktopProgressScrubber({
+  trackDurationSec,
+  hasTrack,
+  onSeek,
+}: {
+  trackDurationSec: number;
+  hasTrack: boolean;
+  onSeek: (sec: number) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2.5 w-full contain-layout-style">
+      <DesktopCurrentTimeReadout />
+      <DesktopProgressRange
+        trackDurationSec={trackDurationSec}
+        hasTrack={hasTrack}
+        onSeek={onSeek}
       />
-      <span className="font-mono text-[11px] tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] w-11 shrink-0">
-        {formatTimecode(effectiveDuration)}
-      </span>
+      <DesktopDurationReadout trackDurationSec={trackDurationSec} />
     </div>
   );
 });
@@ -105,9 +144,9 @@ const MobileMiniProgressLine = memo(function MobileMiniProgressLine({
       : 0;
 
   return (
-    <div className="h-[2.5px] w-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+    <div className="h-[2.5px] w-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden contain-paint">
       <div
-        className="h-full w-full bg-[var(--accent)] origin-left transition-transform duration-150 ease-out"
+        className="h-full w-full bg-[var(--accent)] origin-left"
         style={{ transform: `scaleX(${ratio})` }}
       />
     </div>
@@ -156,7 +195,7 @@ export const PlayerBar = memo(function PlayerBar({
       {/* Desktop Studio Transport Console */}
       <footer
         aria-label="Audio Transport Controls"
-        className="hidden lg:grid grid-cols-[1fr_minmax(420px,560px)_1fr] items-center gap-6 px-6 h-[86px] bg-[#EFEFF4] dark:bg-[#08080A] shrink-0 select-none z-30"
+        className="hidden lg:grid grid-cols-[1fr_minmax(420px,560px)_1fr] items-center gap-6 px-6 h-[86px] bg-[#EFEFF4] dark:bg-[#08080A] border-t hairline-border-t border-black/[0.05] dark:border-white/[0.06] shrink-0 select-none z-30"
       >
         {/* Left: Active Track Card */}
         <div className="flex items-center gap-3 min-w-0">
@@ -168,7 +207,7 @@ export const PlayerBar = memo(function PlayerBar({
                 aria-label={`Open Now Playing for '${currentTrack.title}'`}
                 className="flex items-center gap-3.5 min-w-0 text-left group rounded-xl p-1 -ml-1 hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
               >
-                <div className="relative w-[54px] h-[54px] rounded-xl overflow-hidden shrink-0 shadow-md border border-black/[0.06] dark:border-white/[0.08]">
+                <div className="relative w-[54px] h-[54px] rounded-xl overflow-hidden shrink-0 shadow-md border hairline-border border-black/[0.06] dark:border-white/[0.08]">
                   <CoverArt
                     src={currentTrack.artworkUrl}
                     thumbnailSrc={currentTrack.thumbnailUrl}
@@ -386,7 +425,7 @@ export const PlayerBar = memo(function PlayerBar({
         {/* Detached Floating Mini-Player Island */}
         {currentTrack && (
           <div className="px-2.5 pb-1.5 pointer-events-auto">
-            <div className="relative overflow-hidden rounded-2xl bg-white/90 dark:bg-[#191922]/92 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.1] shadow-[0_10px_28px_rgba(0,0,0,0.28)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)]">
+            <div className="relative overflow-hidden rounded-2xl bg-white/90 dark:bg-[#191922]/92 backdrop-blur-2xl border hairline-border border-black/[0.08] dark:border-white/[0.1] shadow-[0_10px_28px_rgba(0,0,0,0.28)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)]">
               <AmbientArtworkBackdrop
                 src={currentTrack.artworkUrl}
                 intensity="subtle"
@@ -404,7 +443,7 @@ export const PlayerBar = memo(function PlayerBar({
                     thumbnailSrc={currentTrack.thumbnailUrl}
                     alt={`${currentTrack.album} cover`}
                     size="sm"
-                    className="w-10 h-10 rounded-xl shrink-0 shadow-sm border border-black/[0.06] dark:border-white/[0.1]"
+                    className="w-10 h-10 rounded-xl shrink-0 shadow-sm border hairline-border border-black/[0.06] dark:border-white/[0.1]"
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
@@ -467,7 +506,7 @@ export const PlayerBar = memo(function PlayerBar({
         {/* 5-Tab Bottom Navigation */}
         <nav
           aria-label="Mobile Navigation"
-          className="pointer-events-auto grid grid-cols-5 h-[54px] bg-white/95 dark:bg-[#0D0D11]/95 backdrop-blur-xl border-t border-black/[0.06] dark:border-white/[0.06]"
+          className="pointer-events-auto grid grid-cols-5 h-[54px] bg-white/95 dark:bg-[#0D0D11]/95 backdrop-blur-xl border-t hairline-border-t border-black/[0.06] dark:border-white/[0.06]"
         >
           {[
             { id: 'home' as ViewTab, label: 'Home', icon: Home },

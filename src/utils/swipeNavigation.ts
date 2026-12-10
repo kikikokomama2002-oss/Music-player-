@@ -1,7 +1,184 @@
+import type { ViewTab } from '../types/music';
+
 export const SWIPE_DISMISS_DISTANCE_PX = 92;
 export const SWIPE_DISMISS_VELOCITY = 0.52; // px per ms
 export const SWIPE_ACTIVATION_THRESHOLD_PX = 10;
 export const SWIPE_PAGE_BACK_TRIGGER_PX = 84;
+export const HORIZONTAL_SWIPE_ACTIVATION_PX = 14;
+export const HORIZONTAL_PAGE_SWIPE_DISTANCE_PX = 64;
+export const HORIZONTAL_ARTWORK_SWIPE_DISTANCE_PX = 52;
+export const HORIZONTAL_SWIPE_VELOCITY = 0.36; // px per ms
+export const HORIZONTAL_TRANSITION_DURATION_MS = 340;
+export const HORIZONTAL_TRANSITION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+export const MAIN_SWIPE_SECTIONS = [
+  'home',
+  'library',
+  'playlists',
+  'eq',
+  'settings',
+] as const;
+
+export type MainSwipeSection = (typeof MAIN_SWIPE_SECTIONS)[number];
+
+const LIBRARY_MAIN_VIEWS = new Set<ViewTab>([
+  'tracks',
+  'albums',
+  'artists',
+  'folders',
+  'favorites',
+]);
+
+const LIBRARY_TAB_ORDER: ViewTab[] = [
+  'tracks',
+  'albums',
+  'artists',
+  'folders',
+  'favorites',
+];
+
+export function getMainSectionIndexForView(view: ViewTab): number {
+  if (view === 'home') return 0;
+  if (LIBRARY_MAIN_VIEWS.has(view)) return 1;
+  if (view === 'playlists') return 2;
+  if (view === 'eq') return 3;
+  if (view === 'settings') return 4;
+  return -1;
+}
+
+export function resolveMainSwipeTargetView(
+  currentView: ViewTab,
+  direction: 'left' | 'right',
+  preferredLibraryView: ViewTab = 'tracks'
+): ViewTab | null {
+  const idx = getMainSectionIndexForView(currentView);
+  if (idx < 0) return null;
+  // Swipe LEFT -> next section; Swipe RIGHT -> previous section
+  const nextIdx = direction === 'left' ? idx + 1 : idx - 1;
+  if (nextIdx < 0 || nextIdx >= MAIN_SWIPE_SECTIONS.length) {
+    return null;
+  }
+  const targetSection = MAIN_SWIPE_SECTIONS[nextIdx];
+  if (targetSection === 'library') {
+    return LIBRARY_MAIN_VIEWS.has(preferredLibraryView)
+      ? preferredLibraryView
+      : 'tracks';
+  }
+  return targetSection;
+}
+
+export function resolveSectionTransitionDirection(
+  fromView: ViewTab,
+  toView: ViewTab
+): 'left' | 'right' | null {
+  if (fromView === toView) return null;
+  const fromIdx = getMainSectionIndexForView(fromView);
+  const toIdx = getMainSectionIndexForView(toView);
+  if (fromIdx < 0 || toIdx < 0) return null;
+
+  if (toIdx > fromIdx) return 'left';
+  if (toIdx < fromIdx) return 'right';
+
+  // Both are inside Library sub-tabs: animate smoothly left/right across tabs
+  const fromTabIdx = LIBRARY_TAB_ORDER.indexOf(fromView);
+  const toTabIdx = LIBRARY_TAB_ORDER.indexOf(toView);
+  if (fromTabIdx >= 0 && toTabIdx >= 0 && fromTabIdx !== toTabIdx) {
+    return toTabIdx > fromTabIdx ? 'left' : 'right';
+  }
+  return null;
+}
+
+export function computeHorizontalDragOffset(opts: {
+  deltaX: number;
+  canSwipeLeft: boolean;
+  canSwipeRight: boolean;
+  maxDragPx: number;
+  fullWidthDrag?: boolean;
+}): number {
+  const { deltaX, canSwipeLeft, canSwipeRight, maxDragPx, fullWidthDrag } = opts;
+  if (deltaX < 0 && !canSwipeLeft) {
+    return -Math.min(22, Math.round(Math.abs(deltaX) * 0.16));
+  }
+  if (deltaX > 0 && !canSwipeRight) {
+    return Math.min(22, Math.round(deltaX * 0.16));
+  }
+  if (fullWidthDrag) {
+    const limit = Math.max(240, maxDragPx);
+    return Math.max(-limit, Math.min(limit, Math.round(deltaX)));
+  }
+  const abs = Math.abs(deltaX);
+  const damped = Math.round(
+    maxDragPx * (1 - Math.exp(-abs / (maxDragPx * 1.45)))
+  );
+  return deltaX < 0 ? -damped : damped;
+}
+
+export function getNavEntryScrollKey(entry: {
+  view: ViewTab;
+  albumId?: string | null;
+  artistName?: string | null;
+  folderPath?: string | null;
+  playlistId?: string | null;
+}): string {
+  switch (entry.view) {
+    case 'album-detail':
+      return `album-detail:${entry.albumId ?? ''}`;
+    case 'artist-detail':
+      return `artist-detail:${entry.artistName ?? ''}`;
+    case 'folders':
+      return `folders:${entry.folderPath ?? ''}`;
+    case 'playlists':
+      return `playlists:${entry.playlistId ?? ''}`;
+    default:
+      return entry.view;
+  }
+}
+
+export function evaluateHorizontalSwipeMove(opts: {
+  deltaX: number;
+  deltaY: number;
+  activationPx?: number;
+}): 'pending' | 'horizontal' | 'cancel' {
+  const threshold = opts.activationPx ?? HORIZONTAL_SWIPE_ACTIVATION_PX;
+  const absX = Math.abs(opts.deltaX);
+  const absY = Math.abs(opts.deltaY);
+
+  if (absX < threshold && absY < threshold) {
+    return 'pending';
+  }
+  // Vertical movement (scroll or pull-down Back) takes priority if significant
+  if (absY >= threshold && absY >= absX * 0.85) {
+    return 'cancel';
+  }
+  if (absX >= threshold && absX > absY * 1.3) {
+    return 'horizontal';
+  }
+  return 'pending';
+}
+
+export function shouldCommitHorizontalSwipe(opts: {
+  deltaX: number;
+  velocityPxPerMs: number;
+  distanceThresholdPx?: number;
+  velocityThreshold?: number;
+}): 'left' | 'right' | null {
+  const distThresh = opts.distanceThresholdPx ?? HORIZONTAL_PAGE_SWIPE_DISTANCE_PX;
+  const velThresh = opts.velocityThreshold ?? HORIZONTAL_SWIPE_VELOCITY;
+
+  if (
+    opts.deltaX <= -distThresh ||
+    (opts.deltaX <= -28 && opts.velocityPxPerMs <= -velThresh)
+  ) {
+    return 'left';
+  }
+  if (
+    opts.deltaX >= distThresh ||
+    (opts.deltaX >= 28 && opts.velocityPxPerMs >= velThresh)
+  ) {
+    return 'right';
+  }
+  return null;
+}
 
 const INTERACTIVE_TAGS = new Set([
   'INPUT',

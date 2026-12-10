@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   BarChart3,
   Bookmark,
@@ -46,7 +47,10 @@ export function Sidebar({
   onSelectPlaylist,
   onOpenCreatePlaylist,
 }: SidebarProps) {
-  const trackMap = new Map(allTracks.map((t) => [t.id, t]));
+  const trackMap = useMemo(
+    () => new Map(allTracks.map((t) => [t.id, t])),
+    [allTracks]
+  );
 
   const browseItems: {
     id: ViewTab;
@@ -156,7 +160,7 @@ export function Sidebar({
   return (
     <aside
       aria-label="Primary Sidebar"
-      className="hidden lg:flex flex-col w-[240px] shrink-0 bg-[#ECECF1] dark:bg-[#08080A] h-full select-none"
+      className="hidden lg:flex flex-col w-[240px] shrink-0 bg-[#ECECF1] dark:bg-[#08080A] border-r hairline-border-r border-black/[0.05] dark:border-white/[0.06] h-full select-none"
     >
       {/* Brand Lockup */}
       <div className="px-4 h-16 flex items-center justify-between shrink-0">
@@ -218,7 +222,7 @@ export function Sidebar({
           {studioItems.map(renderNavButton)}
         </nav>
 
-        <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.06]">
+        <div className="pt-3 border-t hairline-border-t border-black/[0.06] dark:border-white/[0.06]">
           <div className="flex items-center justify-between px-3 mb-2">
             <h2 className="text-[10px] font-semibold uppercase tracking-[0.09em] text-[#8A8A94] dark:text-[#666674]">
               Playlists

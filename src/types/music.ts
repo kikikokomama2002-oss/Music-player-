@@ -427,3 +427,46 @@ export interface PersistedPlaybackState {
   playbackSpeed: number;
   activeQueueId?: string;
 }
+
+export interface DisplayModeInfo {
+  modeId: number;
+  width: number;
+  height: number;
+  refreshRateHz: number;
+}
+
+export interface FrameMetricsSnapshot {
+  totalFrames?: number;
+  framesOver8_33ms?: number;
+  framesOver11_11ms?: number;
+  framesOver16_67ms?: number;
+  avgFrameDurationMs?: number;
+  maxFrameDurationMs?: number;
+  windowSampleCount?: number;
+  medianFrameDurationMs?: number;
+  p95FrameDurationMs?: number;
+  medianUiDrawMs?: number;
+  medianRasterMs?: number;
+  droppedOver1_5xMedian?: number;
+  measuredFps?: number;
+}
+
+export interface DisplayPerformanceInfo {
+  platform: 'android' | 'web';
+  error?: string;
+  activeRefreshRateHz?: number | null;
+  activeModeId?: number | null;
+  physicalWidth?: number | null;
+  physicalHeight?: number | null;
+  supportedModes?: DisplayModeInfo[];
+  preferredModeId?: number | null;
+  preferredRefreshRateHz?: number | null;
+  devicePixelRatio: number;
+  logicalWidth?: number | null;
+  logicalHeight?: number | null;
+  viewportPhysicalWidth?: number | null;
+  viewportPhysicalHeight?: number | null;
+  powerSaveMode?: boolean | null;
+  wideColorGamut?: boolean | null;
+  frameMetrics?: FrameMetricsSnapshot | null;
+}

@@ -6,10 +6,8 @@ import {
   Pencil,
   Play,
   Plus,
-  RotateCcw,
   Search,
   Shuffle,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   X,
@@ -17,7 +15,6 @@ import {
 import type {
   EvaluatedSmartPlaylist,
   Playlist,
-  SmartPlaylistSettings,
   Track,
 } from '../types/music';
 import {
@@ -25,18 +22,17 @@ import {
   formatTimecode,
   validatePlaylistInput,
 } from '../utils/musicLogic';
-import { DEFAULT_SMART_PLAYLIST_SETTINGS } from '../utils/smartPlaylists';
 import {
   AmbientArtworkBackdrop,
   CoverArt,
   PlayingEqBars,
   PlaylistMosaicCover,
 } from './CoverArt';
+import { ScrollRise } from './ScrollRise';
 
 interface PlaylistsViewProps {
   playlists: Playlist[];
   smartPlaylists: EvaluatedSmartPlaylist[];
-  smartPlaylistSettings: SmartPlaylistSettings;
   selectedPlaylistId: string | null;
   allTracks: Track[];
   currentTrackId: string | null;
@@ -53,7 +49,6 @@ interface PlaylistsViewProps {
     fromIndex: number,
     toIndex: number
   ) => void;
-  onUpdateSmartPlaylistSettings: (patch: Partial<SmartPlaylistSettings>) => void;
   onPlayPlaylist: (trackIds: string[], shuffle: boolean) => void;
   onPlayTrack: (trackId: string, queueSourceIds: string[]) => void;
 }
@@ -61,7 +56,6 @@ interface PlaylistsViewProps {
 export function PlaylistsView({
   playlists,
   smartPlaylists,
-  smartPlaylistSettings,
   selectedPlaylistId,
   allTracks,
   currentTrackId,
@@ -74,7 +68,6 @@ export function PlaylistsView({
   onAddTrackToPlaylist,
   onRemoveTrackFromPlaylist,
   onMovePlaylistTrack,
-  onUpdateSmartPlaylistSettings,
   onPlayPlaylist,
   onPlayTrack,
 }: PlaylistsViewProps) {
@@ -89,7 +82,6 @@ export function PlaylistsView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isAddingTrack, setIsAddingTrack] = useState(false);
   const [trackFilter, setTrackFilter] = useState('');
-  const [showSmartRules, setShowSmartRules] = useState(false);
 
   useEffect(() => {
     if (createTrigger > 0) {
@@ -101,27 +93,40 @@ export function PlaylistsView({
   const activeSmartPlaylist =
     smartPlaylists.find((sp) => sp.id === selectedPlaylistId) ?? null;
 
-  const activePlaylist = activeSmartPlaylist
-    ? null
-    : playlists.find((p) => p.id === selectedPlaylistId) ??
-      (selectedPlaylistId ? null : playlists[0] ?? null);
+  const activePlaylist =
+    activeSmartPlaylist
+      ? null
+      : playlists.find((p) => p.id === selectedPlaylistId) ??
+        (selectedPlaylistId ? null : playlists[0] ?? null);
 
   const trackMap = useMemo(
     () => new Map(allTracks.map((t) => [t.id, t])),
     [allTracks]
   );
 
-  const activeEntries = activePlaylist
-    ? activePlaylist.trackIds.map((id) => ({
-        id,
-        track: trackMap.get(id) ?? null,
-      }))
-    : [];
+  const activeEntries = useMemo(
+    () =>
+      activePlaylist
+        ? activePlaylist.trackIds.map((id) => ({
+            id,
+            track: trackMap.get(id) ?? null,
+          }))
+        : [],
+    [activePlaylist, trackMap]
+  );
 
-  const playableTracks = activeEntries
-    .map((e) => e.track)
-    .filter((t): t is Track => Boolean(t));
-  const playableIds = playableTracks.map((t) => t.id);
+  const playableTracks = useMemo(
+    () =>
+      activeEntries
+        .map((e) => e.track)
+        .filter((t): t is Track => Boolean(t)),
+    [activeEntries]
+  );
+
+  const playableIds = useMemo(
+    () => playableTracks.map((t) => t.id),
+    [playableTracks]
+  );
 
   const heroArtSrc = activeSmartPlaylist
     ? activeSmartPlaylist.tracks[0]?.artworkUrl ||
@@ -179,20 +184,6 @@ export function PlaylistsView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowSmartRules((v) => !v)}
-            aria-expanded={showSmartRules}
-            className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-              showSmartRules
-                ? 'bg-[#111114] dark:bg-white text-white dark:text-[#111114] border-transparent'
-                : 'border-black/[0.08] dark:border-white/[0.1] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7]'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Smart Rules</span>
-          </button>
-
           {!showCreateForm && (
             <button
               type="button"
@@ -200,213 +191,88 @@ export function PlaylistsView({
                 setIsCreating(true);
                 setError(null);
               }}
-              className="min-h-[40px] px-4 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-1.5 shadow-[0_6px_16px_rgba(var(--accent-rgb),0.28)] transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[42px] px-4.5 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-1.5 shadow-[0_6px_16px_rgba(0,0,0,0.2)] dark:shadow-[0_6px_16px_rgba(0,0,0,0.45)] transition-colors whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
               <span>New Playlist</span>
             </button>
           )}
         </div>
       </div>
 
-      {showSmartRules && (
-        <section
-          aria-label="Smart Playlist Rule Thresholds"
-          className="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.07] space-y-4"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[var(--accent-ink)]" />
-              <h2 className="text-sm font-semibold text-[#111114] dark:text-[#F4F4F7]">
-                Smart Playlist Rules
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSmartPlaylistSettings(DEFAULT_SMART_PLAYLIST_SETTINGS)
-              }
-              className="text-xs font-medium text-[var(--accent-ink)] inline-flex items-center gap-1 hover:underline"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset Defaults</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <label className="space-y-1 text-xs">
-              <span className="text-[#5C5C66] dark:text-[#9A9AA6] block">
-                Recently Added Window (days)
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={365}
-                value={smartPlaylistSettings.recentlyAddedDays}
-                onChange={(e) =>
-                  onUpdateSmartPlaylistSettings({
-                    recentlyAddedDays: Number(e.target.value) || 14,
-                  })
-                }
-                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0B0B0E] border border-black/[0.08] dark:border-white/[0.1] font-mono text-xs"
-              />
-            </label>
-
-            <label className="space-y-1 text-xs">
-              <span className="text-[#5C5C66] dark:text-[#9A9AA6] block">
-                Recently Played Cap (tracks)
-              </span>
-              <input
-                type="number"
-                min={5}
-                max={250}
-                value={smartPlaylistSettings.recentlyPlayedLimit}
-                onChange={(e) =>
-                  onUpdateSmartPlaylistSettings({
-                    recentlyPlayedLimit: Number(e.target.value) || 50,
-                  })
-                }
-                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0B0B0E] border border-black/[0.08] dark:border-white/[0.1] font-mono text-xs"
-              />
-            </label>
-
-            <label className="space-y-1 text-xs">
-              <span className="text-[#5C5C66] dark:text-[#9A9AA6] block">
-                Most Played Minimum (plays)
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={500}
-                value={smartPlaylistSettings.mostPlayedMinPlays}
-                onChange={(e) =>
-                  onUpdateSmartPlaylistSettings({
-                    mostPlayedMinPlays: Number(e.target.value) || 1,
-                  })
-                }
-                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0B0B0E] border border-black/[0.08] dark:border-white/[0.1] font-mono text-xs"
-              />
-            </label>
-
-            <label className="space-y-1 text-xs">
-              <span className="text-[#5C5C66] dark:text-[#9A9AA6] block">
-                Frequently Played Minimum (plays)
-              </span>
-              <input
-                type="number"
-                min={2}
-                max={500}
-                value={smartPlaylistSettings.frequentlyPlayedMinPlays}
-                onChange={(e) =>
-                  onUpdateSmartPlaylistSettings({
-                    frequentlyPlayedMinPlays: Number(e.target.value) || 3,
-                  })
-                }
-                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0B0B0E] border border-black/[0.08] dark:border-white/[0.1] font-mono text-xs"
-              />
-            </label>
-
-            <label className="space-y-1 text-xs">
-              <span className="text-[#5C5C66] dark:text-[#9A9AA6] block">
-                Short Tracks Max Duration (sec)
-              </span>
-              <input
-                type="number"
-                min={15}
-                max={600}
-                value={smartPlaylistSettings.shortTrackMaxSec}
-                onChange={(e) =>
-                  onUpdateSmartPlaylistSettings({
-                    shortTrackMaxSec: Number(e.target.value) || 120,
-                  })
-                }
-                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0B0B0E] border border-black/[0.08] dark:border-white/[0.1] font-mono text-xs"
-              />
-            </label>
-
-            <label className="space-y-1 text-xs">
-              <span className="text-[#5C5C66] dark:text-[#9A9AA6] block">
-                Long Tracks Min Duration (sec)
-              </span>
-              <input
-                type="number"
-                min={120}
-                max={3600}
-                value={smartPlaylistSettings.longTrackMinSec}
-                onChange={(e) =>
-                  onUpdateSmartPlaylistSettings({
-                    longTrackMinSec: Number(e.target.value) || 360,
-                  })
-                }
-                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0B0B0E] border border-black/[0.08] dark:border-white/[0.1] font-mono text-xs"
-              />
-            </label>
-          </div>
-        </section>
-      )}
-
       {showCreateForm && (
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          className="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.07] space-y-2.5"
-        >
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <label htmlFor="playlist-name-input" className="sr-only">
-              Playlist Name
-            </label>
-            <input
-              id="playlist-name-input"
-              type="text"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder="New playlist name..."
-              autoFocus={isCreating}
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? 'playlist-name-error' : undefined}
-              className="flex-1 h-10 px-4 rounded-full bg-white dark:bg-[#0B0B0E] border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] placeholder-[#8A8A94] dark:placeholder-[#6C6C78] focus:outline-none focus:border-[var(--accent)]"
-            />
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="submit"
-                className="flex-1 sm:flex-initial min-h-[40px] px-5 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-[var(--accent-contrast)] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+        <ScrollRise>
+          <form
+            onSubmit={handleSubmit}
+            noValidate
+            data-testid="create-playlist-dialog"
+            className="p-5 sm:p-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.07] dark:border-white/[0.08] shadow-xs space-y-3.5"
+          >
+            <div className="space-y-1">
+              <label
+                htmlFor="playlist-name-input"
+                className="block text-sm font-semibold text-[#111114] dark:text-[#F4F4F7]"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create</span>
-              </button>
-              {playlists.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreating(false);
-                    setName('');
-                    setError(null);
-                  }}
-                  className="min-h-[40px] px-4 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.08] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] whitespace-nowrap"
-                >
-                  Cancel
-                </button>
-              )}
+                Create New Playlist
+              </label>
+              <p className="text-xs text-[#5C5C66] dark:text-[#9A9AA6]">
+                Give your playlist a name to start organizing local tracks.
+              </p>
             </div>
-          </div>
-          {error && (
-            <p
-              id="playlist-name-error"
-              role="alert"
-              className="text-xs text-red-500 pl-1"
-            >
-              {error}
-            </p>
-          )}
-        </form>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <input
+                id="playlist-name-input"
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="New playlist name..."
+                autoFocus={isCreating}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'playlist-name-error' : undefined}
+                className="flex-1 min-h-[50px] sm:h-[52px] px-5 rounded-2xl bg-white dark:bg-[#0B0B0E] border hairline-border border-black/[0.1] dark:border-white/[0.12] text-base text-[#111114] dark:text-[#F4F4F7] placeholder-[#8A8A94] dark:placeholder-[#6C6C78] focus:outline-none focus:border-[var(--accent)]"
+              />
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="submit"
+                  className="flex-1 sm:flex-initial min-h-[48px] px-6 py-2.5 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-sm font-semibold text-[var(--accent-contrast)] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Playlist</span>
+                </button>
+                {playlists.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCreating(false);
+                      setName('');
+                      setError(null);
+                    }}
+                    className="min-h-[48px] px-5 py-2.5 rounded-2xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] whitespace-nowrap"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </div>
+            {error && (
+              <p
+                id="playlist-name-error"
+                role="alert"
+                className="text-xs text-red-500 pl-1"
+              >
+                {error}
+              </p>
+            )}
+          </form>
+        </ScrollRise>
       )}
 
       {/* Smart Playlists Shelf (Auto-Updated) */}
       <section aria-labelledby="smart-playlists-heading" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--accent-ink)]" />
             <h2
@@ -429,47 +295,48 @@ export function PlaylistsView({
           {smartPlaylists.map((sp) => {
             const isSelected = activeSmartPlaylist?.id === sp.id;
             return (
-              <button
-                key={sp.id}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => {
-                  onSelectPlaylist(sp.id);
-                  setRenamingId(null);
-                  setIsAddingTrack(false);
-                  setConfirmDeleteId(null);
-                }}
-                className={`group text-left p-2.5 rounded-2xl transition-all border ${
-                  isSelected
-                    ? 'bg-[rgba(var(--accent-rgb),0.1)] dark:bg-[rgba(var(--accent-rgb),0.15)] border-[rgba(var(--accent-rgb),0.65)] shadow-sm'
-                    : 'bg-[#F4F4F8] dark:bg-[#16161C] hover:bg-[#EAEAF2] dark:hover:bg-[#1E1E26] border-black/[0.05] dark:border-white/[0.06]'
-                }`}
-              >
-                <div className="relative aspect-square w-full rounded-xl overflow-hidden shadow-xs mb-2">
-                  <PlaylistMosaicCover
-                    tracks={sp.tracks}
-                    alt=""
-                    className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                  <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm text-[9px] font-bold uppercase tracking-wider text-white">
-                    Auto
-                  </span>
-                </div>
-                <p
-                  className={`text-xs font-semibold truncate ${
+              <ScrollRise key={sp.id} innerClassName="h-full">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    onSelectPlaylist(sp.id);
+                    setRenamingId(null);
+                    setIsAddingTrack(false);
+                    setConfirmDeleteId(null);
+                  }}
+                  className={`w-full h-full group text-left p-2.5 rounded-2xl transition-[background-color,border-color,box-shadow] border hairline-border ${
                     isSelected
-                      ? 'text-[var(--accent-ink)]'
-                      : 'text-[#111114] dark:text-[#F4F4F7]'
+                      ? 'bg-[rgba(var(--accent-rgb),0.1)] dark:bg-[rgba(var(--accent-rgb),0.15)] border-[rgba(var(--accent-rgb),0.65)] shadow-sm'
+                      : 'bg-[#F4F4F8] dark:bg-[#16161C] hover:bg-[#EAEAF2] dark:hover:bg-[#1E1E26] border-black/[0.05] dark:border-white/[0.06]'
                   }`}
                 >
-                  {sp.name}
-                </p>
-                <p className="text-[10px] font-mono tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mt-0.5 truncate">
-                  {sp.trackIds.length}{' '}
-                  {sp.trackIds.length === 1 ? 'track' : 'tracks'}
-                </p>
-              </button>
+                  <div className="relative aspect-square w-full rounded-xl overflow-hidden shadow-xs mb-2">
+                    <PlaylistMosaicCover
+                      tracks={sp.tracks}
+                      alt=""
+                      className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm text-[9px] font-bold uppercase tracking-wider text-white">
+                      Auto
+                    </span>
+                  </div>
+                  <p
+                    className={`text-xs font-semibold truncate ${
+                      isSelected
+                        ? 'text-[var(--accent-ink)]'
+                        : 'text-[#111114] dark:text-[#F4F4F7]'
+                    }`}
+                  >
+                    {sp.name}
+                  </p>
+                  <p className="text-[10px] font-mono tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mt-0.5 truncate">
+                    {sp.trackIds.length}{' '}
+                    {sp.trackIds.length === 1 ? 'track' : 'tracks'}
+                  </p>
+                </button>
+              </ScrollRise>
             );
           })}
         </div>
@@ -501,44 +368,45 @@ export function PlaylistsView({
                 .map((id) => trackMap.get(id))
                 .filter((t): t is Track => Boolean(t));
               return (
-                <button
-                  key={pl.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => {
-                    onSelectPlaylist(pl.id);
-                    setRenamingId(null);
-                    setIsAddingTrack(false);
-                    setConfirmDeleteId(null);
-                  }}
-                  className={`group text-left p-2.5 rounded-2xl transition-all border ${
-                    isSelected
-                      ? 'bg-[rgba(var(--accent-rgb),0.08)] dark:bg-[rgba(var(--accent-rgb),0.12)] border-[rgba(var(--accent-rgb),0.6)] shadow-sm'
-                      : 'bg-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] border-transparent'
-                  }`}
-                >
-                  <div className="aspect-square w-full rounded-xl overflow-hidden shadow-sm mb-2">
-                    <PlaylistMosaicCover
-                      tracks={plTracks}
-                      alt=""
-                      className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                  </div>
-                  <p
-                    className={`text-sm font-semibold truncate ${
+                <ScrollRise key={pl.id} innerClassName="h-full">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onSelectPlaylist(pl.id);
+                      setRenamingId(null);
+                      setIsAddingTrack(false);
+                      setConfirmDeleteId(null);
+                    }}
+                    className={`w-full h-full group text-left p-2.5 rounded-2xl transition-[background-color,border-color,box-shadow] border hairline-border ${
                       isSelected
-                        ? 'text-[var(--accent-ink)]'
-                        : 'text-[#111114] dark:text-[#F4F4F7]'
+                        ? 'bg-[rgba(var(--accent-rgb),0.08)] dark:bg-[rgba(var(--accent-rgb),0.12)] border-[rgba(var(--accent-rgb),0.6)] shadow-sm'
+                        : 'bg-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] border-transparent'
                     }`}
                   >
-                    {pl.name}
-                  </p>
-                  <p className="text-[11px] font-mono tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mt-0.5">
-                    {pl.trackIds.length}{' '}
-                    {pl.trackIds.length === 1 ? 'track' : 'tracks'}
-                  </p>
-                </button>
+                    <div className="aspect-square w-full rounded-xl overflow-hidden shadow-sm mb-2">
+                      <PlaylistMosaicCover
+                        tracks={plTracks}
+                        alt=""
+                        className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    </div>
+                    <p
+                      className={`text-sm font-semibold truncate ${
+                        isSelected
+                          ? 'text-[var(--accent-ink)]'
+                          : 'text-[#111114] dark:text-[#F4F4F7]'
+                      }`}
+                    >
+                      {pl.name}
+                    </p>
+                    <p className="text-[11px] font-mono tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mt-0.5">
+                      {pl.trackIds.length}{' '}
+                      {pl.trackIds.length === 1 ? 'track' : 'tracks'}
+                    </p>
+                  </button>
+                </ScrollRise>
               );
             })}
           </div>
@@ -547,8 +415,9 @@ export function PlaylistsView({
 
       {activeSmartPlaylist ? (
         <div className="space-y-6">
-          <section className="relative overflow-hidden rounded-3xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#14141A] p-5 sm:p-8">
-            <AmbientArtworkBackdrop src={heroArtSrc} intensity="immersive" />
+          <ScrollRise>
+            <section className="relative overflow-hidden rounded-3xl border hairline-border border-black/[0.07] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#14141A] p-5 sm:p-8">
+              <AmbientArtworkBackdrop src={heroArtSrc} intensity="immersive" />
 
             <div className="relative z-10 flex flex-col sm:flex-row sm:items-end gap-6">
               <div className="w-32 h-32 sm:w-44 sm:h-44 rounded-2xl overflow-hidden shadow-[0_22px_45px_-12px_rgba(0,0,0,0.45)] ring-1 ring-black/10 dark:ring-white/15 shrink-0">
@@ -602,7 +471,7 @@ export function PlaylistsView({
                       onClick={() =>
                         onPlayPlaylist(activeSmartPlaylist.trackIds, true)
                       }
-                      className="min-h-[42px] px-4 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+                      className="min-h-[42px] px-4 py-2 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-2 whitespace-nowrap transition-colors"
                     >
                       <Shuffle className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                       <span>Shuffle</span>
@@ -611,16 +480,19 @@ export function PlaylistsView({
                 )}
               </div>
             </div>
-          </section>
+            </section>
+          </ScrollRise>
 
           {activeSmartPlaylist.tracks.length === 0 ? (
-            <div className="py-14 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] text-center">
-              <p className="text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
-                No tracks currently match the "{activeSmartPlaylist.name}" rule. This list updates automatically as you import or play music.
-              </p>
-            </div>
+            <ScrollRise>
+              <div className="py-14 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.05] dark:border-white/[0.06] text-center">
+                <p className="text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
+                  No tracks currently match the "{activeSmartPlaylist.name}" rule. This list updates automatically as you import or play music.
+                </p>
+              </div>
+            </ScrollRise>
           ) : (
-            <ul className="divide-y divide-black/[0.045] dark:divide-white/[0.045]">
+            <ul className="divide-y hairline-divide-y divide-black/[0.045] dark:divide-white/[0.045]">
               {activeSmartPlaylist.tracks.map((track, idx) => {
                 const isCurrent = track.id === currentTrackId;
                 return (
@@ -682,8 +554,9 @@ export function PlaylistsView({
       ) : activePlaylist ? (
         <div className="space-y-6">
           {/* Active Playlist Ambient Hero Banner */}
-          <section className="relative overflow-hidden rounded-3xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#14141A] p-5 sm:p-8">
-            <AmbientArtworkBackdrop src={heroArtSrc} intensity="immersive" />
+          <ScrollRise>
+            <section className="relative overflow-hidden rounded-3xl border hairline-border border-black/[0.07] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#14141A] p-5 sm:p-8">
+              <AmbientArtworkBackdrop src={heroArtSrc} intensity="immersive" />
 
             <div className="relative z-10 flex flex-col sm:flex-row sm:items-end gap-6">
               <div className="w-32 h-32 sm:w-44 sm:h-44 rounded-2xl overflow-hidden shadow-[0_22px_45px_-12px_rgba(0,0,0,0.45)] ring-1 ring-black/10 dark:ring-white/15 shrink-0">
@@ -708,7 +581,7 @@ export function PlaylistsView({
                           onChange={(e) => setRenameText(e.target.value)}
                           aria-label="Rename playlist"
                           autoFocus
-                          className="h-10 px-4 rounded-full bg-white dark:bg-[#0B0B0E] border border-[var(--accent)] text-sm text-[#111114] dark:text-[#F4F4F7] min-w-0 flex-1 max-w-xs"
+                          className="h-10 px-4 rounded-full bg-white dark:bg-[#0B0B0E] border hairline-border border-[var(--accent)] text-sm text-[#111114] dark:text-[#F4F4F7] min-w-0 flex-1 max-w-xs"
                         />
                         <button
                           type="button"
@@ -725,7 +598,7 @@ export function PlaylistsView({
                             setRenameError(null);
                           }}
                           aria-label="Cancel rename"
-                          className="min-w-[38px] min-h-[38px] rounded-full border border-black/[0.08] dark:border-white/[0.1] flex items-center justify-center shrink-0"
+                          className="min-w-[38px] min-h-[38px] rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.1] flex items-center justify-center shrink-0"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -777,7 +650,7 @@ export function PlaylistsView({
                       <button
                         type="button"
                         onClick={() => onPlayPlaylist(playableIds, true)}
-                        className="min-h-[42px] px-4 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+                        className="min-h-[42px] px-4 py-2 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-2 whitespace-nowrap transition-colors"
                       >
                         <Shuffle className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                         <span>Shuffle</span>
@@ -792,7 +665,7 @@ export function PlaylistsView({
                         setIsAddingTrack((prev) => !prev);
                         setTrackFilter('');
                       }}
-                      className="min-h-[42px] px-4 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      className="min-h-[42px] px-4 py-2 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add Track</span>
@@ -814,7 +687,7 @@ export function PlaylistsView({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="min-h-[42px] px-4 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.1] bg-white/80 dark:bg-white/[0.08] text-xs font-medium whitespace-nowrap"
+                        className="min-h-[42px] px-4 py-2 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.1] bg-white/80 dark:bg-white/[0.08] text-xs font-medium whitespace-nowrap"
                       >
                         Cancel
                       </button>
@@ -824,7 +697,7 @@ export function PlaylistsView({
                       type="button"
                       onClick={() => setConfirmDeleteId(activePlaylist.id)}
                       aria-label={`Delete playlist '${activePlaylist.name}'`}
-                      className="min-h-[42px] px-4 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.06] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-red-500 hover:border-red-500/40 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      className="min-h-[42px] px-4 py-2 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.06] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-red-500 hover:border-red-500/40 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete</span>
@@ -833,11 +706,12 @@ export function PlaylistsView({
                 </div>
               </div>
             </div>
-          </section>
+            </section>
+          </ScrollRise>
 
           {/* Interactive Searchable Track Picker */}
           {isAddingTrack && (
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.07] space-y-3">
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.06] dark:border-white/[0.07] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-[#8A8A94] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -847,14 +721,14 @@ export function PlaylistsView({
                     onChange={(e) => setTrackFilter(e.target.value)}
                     placeholder="Filter tracks to add..."
                     aria-label="Filter tracks to add to playlist"
-                    className="w-full h-9 pl-10 pr-3 rounded-full bg-white dark:bg-[#0B0B0E] border border-black/[0.08] dark:border-white/[0.08] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+                    className="w-full h-9 pl-10 pr-3 rounded-full bg-white dark:bg-[#0B0B0E] border hairline-border border-black/[0.08] dark:border-white/[0.08] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsAddingTrack(false)}
                   aria-label="Close add track"
-                  className="min-w-[36px] min-h-[36px] rounded-full border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center text-[#5C5C66] hover:text-[#111114] dark:hover:text-[#F4F4F7]"
+                  className="min-w-[36px] min-h-[36px] rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center text-[#5C5C66] hover:text-[#111114] dark:hover:text-[#F4F4F7]"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -865,7 +739,7 @@ export function PlaylistsView({
                   No matching tracks available to add.
                 </p>
               ) : (
-                <ul className="max-h-56 overflow-y-auto divide-y divide-black/[0.05] dark:divide-white/[0.05]">
+                <ul className="max-h-56 overflow-y-auto divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.05]">
                   {availableTracksToAdd.slice(0, 25).map((t) => (
                     <li
                       key={t.id}
@@ -905,14 +779,16 @@ export function PlaylistsView({
           )}
 
           {activeEntries.length === 0 ? (
-            <div className="py-14 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] text-center">
-              <p className="text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
-                No tracks in this playlist yet. Use Add Track above or add songs from Tracks.
-              </p>
-            </div>
+            <ScrollRise>
+              <div className="py-14 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.05] dark:border-white/[0.06] text-center">
+                <p className="text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
+                  No tracks in this playlist yet. Use Add Track above or add songs from Tracks.
+                </p>
+              </div>
+            </ScrollRise>
           ) : (
             /* Borderless Editorial Playlist Tracklist */
-            <ul className="divide-y divide-black/[0.045] dark:divide-white/[0.045]">
+            <ul className="divide-y hairline-divide-y divide-black/[0.045] dark:divide-white/[0.045]">
               {activeEntries.map(({ id, track }, idx) => {
                 const isCurrent = id === currentTrackId;
                 return (
@@ -1037,11 +913,13 @@ export function PlaylistsView({
           )}
         </div>
       ) : (
-        <div className="py-14 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] text-center">
-          <p className="text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
-            No playlists yet. Enter a name above to create one.
-          </p>
-        </div>
+        <ScrollRise>
+          <div className="py-14 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.05] dark:border-white/[0.06] text-center">
+            <p className="text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
+              No playlists yet. Enter a name above to create one.
+            </p>
+          </div>
+        </ScrollRise>
       )}
     </div>
   );

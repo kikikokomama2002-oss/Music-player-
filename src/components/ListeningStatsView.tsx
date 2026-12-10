@@ -8,6 +8,7 @@ import {
   Music2,
   Play,
   RotateCcw,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -21,6 +22,7 @@ import {
   type ActiveSessionState,
 } from '../utils/listeningStats';
 import { CoverArt, PlayingEqBars } from './CoverArt';
+import { ScrollRise } from './ScrollRise';
 
 interface ListeningStatsViewProps {
   stats: ListeningStatsState;
@@ -33,6 +35,7 @@ interface ListeningStatsViewProps {
   onOpenArtist: (artistName: string) => void;
   onResetStats: () => void;
   onNavigateTracks: () => void;
+  onOpenWrapped?: () => void;
 }
 
 const TIME_RANGES: { id: StatsTimeRange; label: string }[] = [
@@ -53,6 +56,7 @@ export function ListeningStatsView({
   onOpenArtist,
   onResetStats,
   onNavigateTracks,
+  onOpenWrapped,
 }: ListeningStatsViewProps) {
   const [range, setRange] = useState<StatsTimeRange>('30d');
   const [confirmReset, setConfirmReset] = useState(false);
@@ -69,13 +73,13 @@ export function ListeningStatsView({
     [stats, tracks, range, activeSession]
   );
 
-  const dailyMaxSec = Math.max(
-    1,
-    ...summary.dailyActivity.map((d) => d.listenedSec)
+  const dailyMaxSec = useMemo(
+    () => Math.max(1, ...summary.dailyActivity.map((d) => d.listenedSec)),
+    [summary.dailyActivity]
   );
-  const weeklyMaxSec = Math.max(
-    1,
-    ...summary.weeklyActivity.map((w) => w.listenedSec)
+  const weeklyMaxSec = useMemo(
+    () => Math.max(1, ...summary.weeklyActivity.map((w) => w.listenedSec)),
+    [summary.weeklyActivity]
   );
 
   const trackLookup = useMemo(
@@ -94,7 +98,7 @@ export function ListeningStatsView({
 
   return (
     <div className="px-4 sm:px-8 py-6 space-y-6 max-w-6xl mx-auto">
-      <header className="pb-4 border-b border-black/[0.06] dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <header className="pb-4 border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent-ink)]">
             Offline Analytics
@@ -109,10 +113,20 @@ export function ListeningStatsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenWrapped && (
+            <button
+              type="button"
+              onClick={onOpenWrapped}
+              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Open Cadence Wrapped</span>
+            </button>
+          )}
           <div
             role="tablist"
             aria-label="Statistics timeframe"
-            className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06]"
+            className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06]"
           >
             {TIME_RANGES.map((r) => {
               const active = range === r.id;
@@ -151,7 +165,7 @@ export function ListeningStatsView({
                 <button
                   type="button"
                   onClick={() => setConfirmReset(false)}
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6]"
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6]"
                 >
                   Cancel
                 </button>
@@ -160,7 +174,7 @@ export function ListeningStatsView({
               <button
                 type="button"
                 onClick={() => setConfirmReset(true)}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-red-500 inline-flex items-center gap-1.5 transition-colors"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] hover:text-red-500 inline-flex items-center gap-1.5 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Reset</span>
@@ -207,55 +221,57 @@ export function ListeningStatsView({
         ].map((kpi) => {
           const Icon = kpi.icon;
           return (
-            <div
-              key={kpi.label}
-              className="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] space-y-2"
-            >
-              <div className="flex items-center justify-between text-[#5C5C66] dark:text-[#9A9AA6]">
-                <span className="text-xs font-medium">{kpi.label}</span>
-                <Icon className="w-4 h-4 text-[var(--accent-ink)]" />
+            <ScrollRise key={kpi.label} innerClassName="h-full">
+              <div className="h-full p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] space-y-2">
+                <div className="flex items-center justify-between text-[#5C5C66] dark:text-[#9A9AA6]">
+                  <span className="text-xs font-medium">{kpi.label}</span>
+                  <Icon className="w-4 h-4 text-[var(--accent-ink)]" />
+                </div>
+                <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-[-0.02em] text-[#111114] dark:text-[#F4F4F7]">
+                  {kpi.value}
+                </p>
+                <p className="text-[11px] text-[#8A8A94] dark:text-[#787886]">
+                  {kpi.sub}
+                </p>
               </div>
-              <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-[-0.02em] text-[#111114] dark:text-[#F4F4F7]">
-                {kpi.value}
-              </p>
-              <p className="text-[11px] text-[#8A8A94] dark:text-[#787886]">
-                {kpi.sub}
-              </p>
-            </div>
+            </ScrollRise>
           );
         })}
       </section>
 
       {!hasAnyData ? (
-        <section className="p-10 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-ink)] flex items-center justify-center mx-auto">
-            <BarChart3 className="w-6 h-6" />
+        <ScrollRise as="section">
+          <div className="p-10 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-ink)] flex items-center justify-center mx-auto">
+              <BarChart3 className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5 max-w-md mx-auto">
+              <h2 className="text-lg font-semibold text-[#111114] dark:text-[#F4F4F7]">
+                No Listening Activity in This Window
+              </h2>
+              <p className="text-xs sm:text-sm text-[#5C5C66] dark:text-[#9A9AA6] leading-relaxed">
+                Play songs from your local library to build daily activity trends,
+                top artists, and qualified play counts. Brief skips under a few
+                seconds are ignored automatically.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onNavigateTracks}
+              className="min-h-[42px] px-5 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>Browse Tracks</span>
+            </button>
           </div>
-          <div className="space-y-1.5 max-w-md mx-auto">
-            <h2 className="text-lg font-semibold text-[#111114] dark:text-[#F4F4F7]">
-              No Listening Activity in This Window
-            </h2>
-            <p className="text-xs sm:text-sm text-[#5C5C66] dark:text-[#9A9AA6] leading-relaxed">
-              Play songs from your local library to build daily activity trends,
-              top artists, and qualified play counts. Brief skips under a few
-              seconds are ignored automatically.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onNavigateTracks}
-            className="min-h-[42px] px-5 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Browse Tracks</span>
-          </button>
-        </section>
+        </ScrollRise>
       ) : (
         <>
           {/* Activity Charts Row */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
             {/* Daily Bar Chart */}
-            <section className="p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] space-y-4">
+            <ScrollRise as="section" innerClassName="h-full">
+              <div className="h-full p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-base font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -272,7 +288,7 @@ export function ListeningStatsView({
 
               <div
                 aria-label="Daily listening chart"
-                className="flex items-end gap-1.5 sm:gap-2 h-40 pt-4 border-b border-black/[0.06] dark:border-white/[0.06]"
+                className="flex items-end gap-1.5 sm:gap-2 h-40 pt-4 border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06]"
               >
                 {summary.dailyActivity.map((bucket) => {
                   const pct =
@@ -290,7 +306,7 @@ export function ListeningStatsView({
                       <div className="w-full flex-1 flex items-end justify-center">
                         <div
                           style={{ height: `${pct}%` }}
-                          className={`w-full max-w-[26px] rounded-t-md transition-all ${
+                          className={`w-full max-w-[26px] rounded-t-md transition-[height,background-color] ${
                             bucket.listenedSec > 0
                               ? 'bg-[var(--accent)] group-hover:bg-[var(--accent-hover)]'
                               : 'h-[3px] bg-black/[0.08] dark:bg-white/[0.08]'
@@ -311,10 +327,12 @@ export function ListeningStatsView({
                   </span>
                 ))}
               </div>
-            </section>
+              </div>
+            </ScrollRise>
 
             {/* Weekly Bar Chart */}
-            <section className="p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] space-y-4">
+            <ScrollRise as="section" innerClassName="h-full">
+              <div className="h-full p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-base font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -348,21 +366,23 @@ export function ListeningStatsView({
                       </div>
                       <div className="h-2.5 rounded-full bg-black/[0.06] dark:bg-white/[0.07] overflow-hidden">
                         <div
-                          style={{ width: `${pct}%` }}
-                          className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
+                          style={{ transform: `scaleX(${pct / 100})` }}
+                          className="w-full origin-left h-full rounded-full bg-[var(--accent)] transition-transform duration-300"
                         />
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </section>
+              </div>
+            </ScrollRise>
           </div>
 
           {/* Top Tracks, Artists, Albums */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
             {/* Top Tracks */}
-            <section className="p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] space-y-3">
+            <ScrollRise as="section" innerClassName="h-full">
+              <div className="h-full p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] space-y-3">
               <div className="flex items-center gap-2">
                 <Music2 className="w-4 h-4 text-[var(--accent-ink)]" />
                 <h2 className="text-base font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -372,7 +392,7 @@ export function ListeningStatsView({
               {summary.topTracks.length === 0 ? (
                 <p className="text-xs text-[#8A8A94]">No tracks recorded yet.</p>
               ) : (
-                <ul className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+                <ul className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.06]">
                   {summary.topTracks.slice(0, 7).map((item, idx) => {
                     const liveTrack = item.trackId
                       ? trackLookup.get(item.trackId)
@@ -436,10 +456,12 @@ export function ListeningStatsView({
                   })}
                 </ul>
               )}
-            </section>
+              </div>
+            </ScrollRise>
 
             {/* Top Artists */}
-            <section className="p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] space-y-3">
+            <ScrollRise as="section" innerClassName="h-full">
+              <div className="h-full p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] space-y-3">
               <div className="flex items-center gap-2">
                 <Mic2 className="w-4 h-4 text-[var(--accent-ink)]" />
                 <h2 className="text-base font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -449,7 +471,7 @@ export function ListeningStatsView({
               {summary.topArtists.length === 0 ? (
                 <p className="text-xs text-[#8A8A94]">No artists recorded yet.</p>
               ) : (
-                <ul className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+                <ul className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.06]">
                   {summary.topArtists.slice(0, 7).map((item, idx) => (
                     <li key={item.key} className="py-2 first:pt-0 last:pb-0">
                       <button
@@ -482,10 +504,12 @@ export function ListeningStatsView({
                   ))}
                 </ul>
               )}
-            </section>
+              </div>
+            </ScrollRise>
 
             {/* Top Albums */}
-            <section className="p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] space-y-3">
+            <ScrollRise as="section" innerClassName="h-full">
+              <div className="h-full p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] space-y-3">
               <div className="flex items-center gap-2">
                 <Disc className="w-4 h-4 text-[var(--accent-ink)]" />
                 <h2 className="text-base font-semibold text-[#111114] dark:text-[#F4F4F7]">
@@ -495,7 +519,7 @@ export function ListeningStatsView({
               {summary.topAlbums.length === 0 ? (
                 <p className="text-xs text-[#8A8A94]">No albums recorded yet.</p>
               ) : (
-                <ul className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+                <ul className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.06]">
                   {summary.topAlbums.slice(0, 7).map((item, idx) => (
                     <li key={item.key} className="py-2 first:pt-0 last:pb-0">
                       <button
@@ -536,11 +560,13 @@ export function ListeningStatsView({
                   ))}
                 </ul>
               )}
-            </section>
+              </div>
+            </ScrollRise>
           </div>
 
           {/* Recent Listening Sessions */}
-          <section className="p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] space-y-3">
+          <ScrollRise as="section">
+            <div className="p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-[var(--accent-ink)]" />
@@ -554,7 +580,7 @@ export function ListeningStatsView({
               </span>
             </div>
 
-            <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+            <div className="divide-y hairline-divide-y divide-black/[0.05] dark:divide-white/[0.06]">
               {summary.recentHistory.slice(0, 15).map((ev) => {
                 const live = trackLookup.get(ev.trackId);
                 return (
@@ -598,7 +624,8 @@ export function ListeningStatsView({
                 );
               })}
             </div>
-          </section>
+            </div>
+          </ScrollRise>
         </>
       )}
     </div>

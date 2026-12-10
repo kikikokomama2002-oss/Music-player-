@@ -219,7 +219,7 @@ export const QueuePanel = memo(function QueuePanel({
               }
             : undefined
         }
-        className="fixed top-0 lg:top-2 right-0 lg:right-2 bottom-[118px] lg:bottom-[94px] w-[352px] max-w-[92vw] z-40 flex flex-col pt-safe lg:pt-0 bg-white/95 dark:bg-[#131318]/95 backdrop-blur-2xl lg:rounded-2xl border-l lg:border border-black/[0.08] dark:border-white/[0.08] shadow-2xl select-none overflow-hidden touch-pan-y"
+        className="fixed top-0 lg:top-2 right-0 lg:right-2 bottom-[118px] lg:bottom-[94px] w-[352px] max-w-[92vw] z-40 flex flex-col pt-safe lg:pt-0 bg-white/95 dark:bg-[#131318]/95 backdrop-blur-2xl lg:rounded-2xl border-l hairline-border-l lg:border lg:border-[length:var(--hairline)] border-black/[0.08] dark:border-white/[0.08] shadow-2xl select-none overflow-hidden touch-pan-y"
       >
         <div
           data-drag-handle="true"
@@ -231,7 +231,7 @@ export const QueuePanel = memo(function QueuePanel({
         <div
           data-drag-handle="true"
           onPointerDown={isMobileViewport ? swipe.onHandlePointerDown : undefined}
-          className="px-5 h-14 lg:h-16 flex items-center justify-between border-b border-black/[0.06] dark:border-white/[0.06] shrink-0 gap-2"
+          className="px-5 h-14 lg:h-16 flex items-center justify-between border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06] shrink-0 gap-2"
         >
           <div className="flex items-baseline gap-2">
             <h2 className="text-sm font-bold tracking-tight text-[#111114] dark:text-[#F4F4F7]">
@@ -259,7 +259,7 @@ export const QueuePanel = memo(function QueuePanel({
                   <button
                     type="button"
                     onClick={() => setConfirmClear(false)}
-                    className="px-2.5 py-1 rounded-lg border border-black/[0.1] dark:border-white/[0.12] text-[11px] text-[#5C5C66] dark:text-[#9A9AA6]"
+                    className="px-2.5 py-1 rounded-lg border hairline-border border-black/[0.1] dark:border-white/[0.12] text-[11px] text-[#5C5C66] dark:text-[#9A9AA6]"
                   >
                     Cancel
                   </button>
@@ -287,7 +287,7 @@ export const QueuePanel = memo(function QueuePanel({
         </div>
 
         {/* Multi-Queue Switcher & Management Strip */}
-        <div className="px-4 py-3 border-b border-black/[0.06] dark:border-white/[0.06] bg-[#F7F7FA] dark:bg-[#0D0D12] space-y-2.5 shrink-0">
+        <div className="px-4 py-3 border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06] bg-[#F7F7FA] dark:bg-[#0D0D12] space-y-2.5 shrink-0">
           <div className="flex items-center gap-1.5">
             <label htmlFor="active-queue-select" className="sr-only">
               Active Playback Queue
@@ -301,7 +301,7 @@ export const QueuePanel = memo(function QueuePanel({
                 setQueueFormMode(null);
                 onSwitchQueue(e.target.value);
               }}
-              className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-white dark:bg-[#191922] border border-black/[0.08] dark:border-white/[0.1] text-xs font-semibold text-[#111114] dark:text-[#F4F4F7]"
+              className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-white dark:bg-[#191922] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-semibold text-[#111114] dark:text-[#F4F4F7]"
             >
               {savedQueues.map((q) => (
                 <option key={q.id} value={q.id}>
@@ -334,7 +334,7 @@ export const QueuePanel = memo(function QueuePanel({
                   setConfirmDeleteQueue(false);
                 }}
                 aria-label={`Rename queue '${activeQueue.name}'`}
-                className="w-9 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#191922] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#191922] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] flex items-center justify-center shrink-0"
               >
                 <Pencil className="w-3.5 h-3.5" />
               </button>
@@ -348,7 +348,7 @@ export const QueuePanel = memo(function QueuePanel({
                   setQueueFormMode(null);
                 }}
                 aria-label={`Delete queue '${activeQueue.name}'`}
-                className="w-9 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#191922] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-red-500 flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#191922] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-red-500 flex items-center justify-center shrink-0"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -372,7 +372,7 @@ export const QueuePanel = memo(function QueuePanel({
                   }
                   aria-label="Queue name"
                   autoFocus
-                  className="flex-1 min-w-0 h-8 px-3 rounded-lg bg-white dark:bg-[#191922] border border-[var(--accent)] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none"
+                  className="flex-1 min-w-0 h-8 px-3 rounded-lg bg-white dark:bg-[#191922] border hairline-border border-[var(--accent)] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none"
                 />
                 <button
                   type="submit"
@@ -388,7 +388,7 @@ export const QueuePanel = memo(function QueuePanel({
                     setQueueFormError(null);
                   }}
                   aria-label="Cancel queue edit"
-                  className="w-8 h-8 rounded-lg border border-black/[0.08] dark:border-white/[0.1] flex items-center justify-center shrink-0 text-[#5C5C66]"
+                  className="w-8 h-8 rounded-lg border hairline-border border-black/[0.08] dark:border-white/[0.1] flex items-center justify-center shrink-0 text-[#5C5C66]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -402,7 +402,7 @@ export const QueuePanel = memo(function QueuePanel({
           )}
 
           {confirmDeleteQueue && activeQueue && savedQueues.length > 1 && (
-            <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center justify-between gap-2 text-[11px]">
+            <div className="p-2.5 rounded-xl bg-red-500/10 border hairline-border border-red-500/30 flex items-center justify-between gap-2 text-[11px]">
               <span className="text-red-600 dark:text-red-300 truncate">
                 Delete "{activeQueue.name}"?
               </span>
@@ -420,7 +420,7 @@ export const QueuePanel = memo(function QueuePanel({
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteQueue(false)}
-                  className="px-2 py-1 rounded-md border border-black/[0.1] dark:border-white/[0.12]"
+                  className="px-2 py-1 rounded-md border hairline-border border-black/[0.1] dark:border-white/[0.12]"
                 >
                   Cancel
                 </button>
@@ -479,7 +479,7 @@ export const QueuePanel = memo(function QueuePanel({
                           ? `Pause '${track.title}'`
                           : `Play '${track.title}'`
                       }
-                      className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-black/[0.06] dark:border-white/[0.08]"
+                      className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 border hairline-border border-black/[0.06] dark:border-white/[0.08]"
                     >
                       <CoverArt
                         src={track.artworkUrl}

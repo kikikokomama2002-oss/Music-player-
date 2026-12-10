@@ -4,6 +4,7 @@ import type {
   AudioEffectsState,
   AudioFocusMode,
   CrossfadeCurve,
+  DisplayPerformanceInfo,
   HeadsetButtonAction,
   HeadsetButtonConfig,
   PermissionStatus,
@@ -22,6 +23,14 @@ import {
   resolveEffectiveCrossfadeSec,
 } from '../utils/crossfadeEngine';
 import { getNextTrackId, getPreviousTrackId } from '../utils/musicLogic';
+import {
+  COARSE_PROGRESS_INTERVAL_MS,
+  computeInterpolatedPositionSec,
+  reconcileProgressAnchor,
+  shouldEmitCoarseProgress,
+  shouldRunProgressRaf,
+  type ProgressAnchor,
+} from '../utils/progressInterpolator';
 import {
   computeReplayGainAdjustment,
   DEFAULT_REPLAYGAIN_SETTINGS,
@@ -118,6 +127,12 @@ interface CadenceAudioNativePlugin {
   setReplayGainSettings(opts: ReplayGainSettings): Promise<void>;
   setHeadsetButtonConfig(opts: HeadsetButtonConfig): Promise<void>;
   syncWidgetFavorites(opts: { favoriteIds: string[] }): Promise<void>;
+  syncWidgetTheme(opts: {
+    themePreference: 'system' | 'dark' | 'light';
+    accentHex: string;
+    accentInkHex: string;
+    accentContrastHex: string;
+  }): Promise<void>;
   setQueueAndPlay(opts: {
     tracks: NativeQueueItem[];
     startIndex: number;
@@ -190,7 +205,7 @@ interface CadenceAudioNativePlugin {
     filename: string;
     json: string;
   }): Promise<{ saved: boolean; cancelled?: boolean; uri?: string }>;
-  getDisplayPerformanceInfo(): Promise<Record<string, unknown>>;
+  getDisplayPerformanceInfo(): Promise<Omit<DisplayPerformanceInfo, 'platform'>>;
   addListener(
     eventName: 'playbackStateChanged',
     listenerFunc: (state: {
@@ -239,6 +254,7 @@ class PlaybackBridge {
 
   private stateListeners = new Set<(snapshot: PlaybackSnapshot) => void>();
   private progressListeners = new Set<() => void>();
+  private coarseProgressListeners = new Set<() => void>();
   private errorListeners = new Set<(message: string) => void>();
   private widgetFavoriteListeners = new Set<
     (payload: { trackId: string; isFavorite: boolean }) => void
@@ -255,6 +271,17 @@ class PlaybackBridge {
     positionSec: 0,
     durationSec: 0,
   };
+  private coarseProgressSnapshot: PlaybackProgressSnapshot = {
+    isPlaying: false,
+    currentTrackId: null,
+    positionSec: 0,
+    durationSec: 0,
+  };
+  private lastCoarseEmitAtMs = -1;
+  private progressAnchor: ProgressAnchor | null = null;
+  private progressRafId: number | null = null;
+  private visibilityListenerBound = false;
+  private nowPlayingVisible = false;
 
   // Dual-deck HTMLAudio + shared Web Audio EQ/Gain/Analyser Graph
   private webAudioCtx: AudioContext | null = null;
@@ -289,17 +316,132 @@ class PlaybackBridge {
   } | null = null;
 
   private webEqEnabled = true;
-  private webBandLevelsMb = [0, 0, 0, 0, 0];
+  private webBandLevelsMb: number[] = [0, 0, 0, 0, 0];
   private webBassBoostStrength = 0;
+
   private webSleepTimerId: number | null = null;
   private webSleepEndAtMs = 0;
 
+  constructor() {
+    this.loadWebEqFromStorage();
+  }
+
+  private loadWebEqFromStorage(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem('cadence_web_audio_effects_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        enabled?: unknown;
+        bands?: unknown;
+        bassBoostStrength?: unknown;
+      };
+      if (typeof parsed.enabled === 'boolean') {
+        this.webEqEnabled = parsed.enabled;
+      }
+      if (Array.isArray(parsed.bands)) {
+        const sanitized = parsed.bands.map((v) =>
+          typeof v === 'number' && Number.isFinite(v)
+            ? Math.max(-1200, Math.min(1200, Math.round(v)))
+            : 0
+        );
+        if (sanitized.length === 5) {
+          this.webBandLevelsMb = sanitized;
+        } else if (sanitized.length === 10) {
+          this.webBandLevelsMb = [
+            sanitized[1],
+            sanitized[3],
+            sanitized[5],
+            sanitized[7],
+            sanitized[8],
+          ];
+        }
+      }
+      if (
+        typeof parsed.bassBoostStrength === 'number' &&
+        Number.isFinite(parsed.bassBoostStrength)
+      ) {
+        this.webBassBoostStrength = Math.max(
+          0,
+          Math.min(1000, Math.round(parsed.bassBoostStrength))
+        );
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private saveWebEqToStorage(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(
+        'cadence_web_audio_effects_v1',
+        JSON.stringify({
+          enabled: this.webEqEnabled,
+          bands: this.webBandLevelsMb,
+          bassBoostStrength: this.webBassBoostStrength,
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   public subscribeProgress = (listener: () => void): (() => void) => {
     this.progressListeners.add(listener);
+    this.bindVisibilityListener();
+    this.syncProgressLoop();
     return () => {
       this.progressListeners.delete(listener);
+      if (this.progressListeners.size === 0) {
+        this.stopProgressLoop();
+      }
     };
   };
+
+  /**
+   * Subscribes timecode readouts and synced lyrics to coarse (~4Hz max)
+   * progress snapshots without requesting per-frame rAF wakeups.
+   */
+  public subscribeCoarseProgress = (listener: () => void): (() => void) => {
+    this.coarseProgressListeners.add(listener);
+    this.bindVisibilityListener();
+    return () => {
+      this.coarseProgressListeners.delete(listener);
+    };
+  };
+
+  public setNowPlayingVisible(visible: boolean): void {
+    const next = Boolean(visible);
+    if (this.nowPlayingVisible === next) return;
+    this.nowPlayingVisible = next;
+
+    if (next && this.progressAnchor?.isPlaying) {
+      const nowMs = this.nowHighResMs();
+      const catchupPos = computeInterpolatedPositionSec(
+        this.progressAnchor,
+        nowMs
+      );
+      this.progressAnchor = {
+        ...this.progressAnchor,
+        positionSec: catchupPos,
+        anchoredAtMs: nowMs,
+      };
+      if (this.progressSnapshot.positionSec !== catchupPos) {
+        this.progressSnapshot = {
+          ...this.progressSnapshot,
+          positionSec: catchupPos,
+        };
+        this.progressListeners.forEach((cb) => cb());
+      }
+      this.emitCoarseProgressIfNeeded(nowMs, false, true);
+    } else if (!next) {
+      // Flush coarse text/lyrics one final time when Now Playing closes so readouts aren't stale.
+      this.emitCoarseProgressIfNeeded(this.nowHighResMs(), false, true);
+    }
+
+    this.syncProgressLoop();
+  }
 
   public subscribeWidgetFavorite = (
     listener: (payload: { trackId: string; isFavorite: boolean }) => void
@@ -323,23 +465,189 @@ class PlaybackBridge {
     return this.progressSnapshot;
   };
 
+  public getCoarseProgressSnapshot = (): PlaybackProgressSnapshot => {
+    return this.coarseProgressSnapshot;
+  };
+
+  private emitCoarseProgressIfNeeded(
+    nowMs: number,
+    structuralChanged: boolean,
+    seeked: boolean
+  ): void {
+    const prev = this.coarseProgressSnapshot;
+    const next = this.progressSnapshot;
+    const valueChanged =
+      prev.isPlaying !== next.isPlaying ||
+      prev.currentTrackId !== next.currentTrackId ||
+      prev.positionSec !== next.positionSec ||
+      prev.durationSec !== next.durationSec;
+
+    if (!valueChanged) return;
+
+    if (
+      shouldEmitCoarseProgress({
+        nowMs,
+        lastEmitMs: this.lastCoarseEmitAtMs,
+        minIntervalMs: COARSE_PROGRESS_INTERVAL_MS,
+        structuralChanged,
+        seeked,
+      })
+    ) {
+      this.coarseProgressSnapshot = { ...next };
+      this.lastCoarseEmitAtMs = nowMs;
+      this.coarseProgressListeners.forEach((cb) => cb());
+    }
+  }
+
+  private nowHighResMs(): number {
+    if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+      return performance.now();
+    }
+    return Date.now();
+  }
+
+  private bindVisibilityListener(): void {
+    if (this.visibilityListenerBound || typeof document === 'undefined') return;
+    this.visibilityListenerBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.stopProgressLoop();
+      } else {
+        const nowMs = this.nowHighResMs();
+        if (this.progressAnchor?.isPlaying) {
+          const catchupPos = computeInterpolatedPositionSec(
+            this.progressAnchor,
+            nowMs
+          );
+          this.progressAnchor = {
+            ...this.progressAnchor,
+            positionSec: catchupPos,
+            anchoredAtMs: nowMs,
+          };
+          if (this.progressSnapshot.positionSec !== catchupPos) {
+            this.progressSnapshot = {
+              ...this.progressSnapshot,
+              positionSec: catchupPos,
+            };
+            this.progressListeners.forEach((cb) => cb());
+          }
+          this.emitCoarseProgressIfNeeded(nowMs, false, true);
+        }
+        this.syncProgressLoop();
+      }
+    });
+  }
+
+  private stopProgressLoop(): void {
+    if (
+      this.progressRafId !== null &&
+      typeof window !== 'undefined' &&
+      typeof window.cancelAnimationFrame === 'function'
+    ) {
+      window.cancelAnimationFrame(this.progressRafId);
+    }
+    this.progressRafId = null;
+  }
+
+  private canRunProgressRaf(): boolean {
+    return shouldRunProgressRaf({
+      isPlaying: Boolean(this.progressAnchor?.isPlaying),
+      hasListeners: this.progressListeners.size > 0,
+      isDocumentHidden: typeof document !== 'undefined' && document.hidden,
+      isNowPlayingVisible: this.nowPlayingVisible,
+    });
+  }
+
+  private syncProgressLoop(): void {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.requestAnimationFrame !== 'function'
+    ) {
+      return;
+    }
+
+    if (!this.canRunProgressRaf()) {
+      this.stopProgressLoop();
+      return;
+    }
+
+    if (this.progressRafId !== null) return;
+
+    const tick = () => {
+      this.progressRafId = null;
+      const anchor = this.progressAnchor;
+      if (!anchor || !this.canRunProgressRaf()) {
+        return;
+      }
+
+      const nowMs = this.nowHighResMs();
+      let nextPos = computeInterpolatedPositionSec(anchor, nowMs);
+
+      if (!this.isNativeAndroid) {
+        const audio = this.getActiveWebDeck()?.audio;
+        if (audio && !audio.paused && Number.isFinite(audio.currentTime)) {
+          const cap = anchor.durationSec > 0 ? anchor.durationSec : Number.POSITIVE_INFINITY;
+          nextPos = Math.round(Math.max(0, Math.min(cap, audio.currentTime)) * 1000) / 1000;
+        }
+      }
+
+      if (nextPos !== this.progressSnapshot.positionSec) {
+        this.progressSnapshot = {
+          ...this.progressSnapshot,
+          positionSec: nextPos,
+        };
+        this.progressListeners.forEach((cb) => cb());
+        this.emitCoarseProgressIfNeeded(nowMs, false, false);
+      }
+
+      this.progressRafId = window.requestAnimationFrame(tick);
+    };
+
+    this.progressRafId = window.requestAnimationFrame(tick);
+  }
+
   private publishSnapshot(snap: PlaybackSnapshot, forceStructural = false): void {
+    const nowMs = this.nowHighResMs();
     const prev = this.progressSnapshot;
-    const progressChanged =
+    const anchorWasClearedBySeek = this.progressAnchor === null;
+
+    const nextAnchor = reconcileProgressAnchor({
+      prevAnchor: this.progressAnchor,
+      displayedPositionSec: prev.positionSec,
+      reportedPositionSec: snap.positionSec,
+      durationSec: snap.durationSec,
+      speed: snap.playbackSpeed,
+      trackId: snap.currentTrackId,
+      isPlaying: snap.isPlaying,
+      nowMs,
+    });
+    this.progressAnchor = nextAnchor;
+
+    const structuralProgressChanged =
       prev.isPlaying !== snap.isPlaying ||
       prev.currentTrackId !== snap.currentTrackId ||
-      prev.positionSec !== snap.positionSec ||
       prev.durationSec !== snap.durationSec;
+
+    const seeked =
+      anchorWasClearedBySeek ||
+      (!structuralProgressChanged &&
+        Math.abs(nextAnchor.positionSec - prev.positionSec) > 0.6);
+
+    const progressChanged =
+      structuralProgressChanged || prev.positionSec !== nextAnchor.positionSec;
 
     if (progressChanged) {
       this.progressSnapshot = {
         isPlaying: snap.isPlaying,
         currentTrackId: snap.currentTrackId,
-        positionSec: snap.positionSec,
+        positionSec: nextAnchor.positionSec,
         durationSec: snap.durationSec,
       };
       this.progressListeners.forEach((cb) => cb());
+      this.emitCoarseProgressIfNeeded(nowMs, structuralProgressChanged, seeked);
     }
+
+    this.syncProgressLoop();
 
     const structuralKey = `${snap.isPlaying ? 1 : 0}|${snap.currentTrackId ?? ''}|${snap.durationSec}|${snap.shuffle ? 1 : 0}|${snap.repeatMode}|${snap.playbackSpeed}|${snap.sleepTimerEndAtMs}`;
     if (forceStructural || structuralKey !== this.lastStructuralKey) {
@@ -574,6 +882,21 @@ class PlaybackBridge {
     }
   }
 
+  public async syncWidgetTheme(opts: {
+    themePreference: 'system' | 'dark' | 'light';
+    accentHex: string;
+    accentInkHex: string;
+    accentContrastHex: string;
+  }): Promise<void> {
+    if (this.isNativeAndroid) {
+      try {
+        await CadenceAudio.syncWidgetTheme(opts);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
   public async setBackInterceptor(active: boolean): Promise<void> {
     if (!this.isNativeAndroid) return;
     try {
@@ -738,6 +1061,7 @@ class PlaybackBridge {
   }
 
   public async seekTo(positionSec: number): Promise<void> {
+    this.progressAnchor = null;
     if (this.isNativeAndroid) {
       await CadenceAudio.seekTo({ positionMs: Math.max(0, positionSec * 1000) });
       return;
@@ -849,6 +1173,7 @@ class PlaybackBridge {
       const res = await CadenceAudio.setSleepTimer({ minutes });
       return res.endAtMs || 0;
     }
+
     if (this.webSleepTimerId !== null) {
       window.clearTimeout(this.webSleepTimerId);
       this.webSleepTimerId = null;
@@ -858,13 +1183,16 @@ class PlaybackBridge {
       this.emitWebState();
       return 0;
     }
-    this.webSleepEndAtMs = Date.now() + minutes * 60_000;
+
+    const totalMs = minutes * 60_000;
+    this.webSleepEndAtMs = Date.now() + totalMs;
     this.webSleepTimerId = window.setTimeout(() => {
       this.webSleepEndAtMs = 0;
       this.cancelWebCrossfade();
       this.getActiveWebDeck()?.audio.pause();
       this.emitWebState();
-    }, minutes * 60_000);
+    }, totalMs);
+
     this.emitWebState();
     return this.webSleepEndAtMs;
   }
@@ -900,6 +1228,7 @@ class PlaybackBridge {
       return;
     }
     this.webEqEnabled = enabled;
+    this.saveWebEqToStorage();
     this.applyWebEq();
   }
 
@@ -910,6 +1239,7 @@ class PlaybackBridge {
     }
     if (bandIndex >= 0 && bandIndex < this.webBandLevelsMb.length) {
       this.webBandLevelsMb[bandIndex] = levelMb;
+      this.saveWebEqToStorage();
       this.applyWebEq();
     }
   }
@@ -920,6 +1250,7 @@ class PlaybackBridge {
       return;
     }
     this.webBassBoostStrength = Math.max(0, Math.min(1000, strength));
+    this.saveWebEqToStorage();
     this.applyWebEq();
   }
 
@@ -953,18 +1284,73 @@ class PlaybackBridge {
     }
   }
 
-  public async getDisplayPerformanceInfo(): Promise<Record<string, unknown>> {
+  public async getDisplayPerformanceInfo(): Promise<DisplayPerformanceInfo> {
+    const dpr =
+      typeof window !== 'undefined' && window.devicePixelRatio > 0
+        ? window.devicePixelRatio
+        : 1;
+    const cssWideGamut =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(color-gamut: p3)').matches
+        : null;
+
     if (this.isNativeAndroid) {
       try {
-        return await CadenceAudio.getDisplayPerformanceInfo();
+        const nativeInfo = await CadenceAudio.getDisplayPerformanceInfo();
+        return {
+          platform: 'android',
+          ...nativeInfo,
+          devicePixelRatio:
+            typeof nativeInfo.devicePixelRatio === 'number' &&
+            nativeInfo.devicePixelRatio > 0
+              ? nativeInfo.devicePixelRatio
+              : dpr,
+          wideColorGamut:
+            typeof nativeInfo.wideColorGamut === 'boolean'
+              ? nativeInfo.wideColorGamut || Boolean(cssWideGamut)
+              : cssWideGamut,
+        };
       } catch {
-        return { error: 'unavailable' };
+        return {
+          platform: 'android',
+          error: 'unavailable',
+          devicePixelRatio: dpr,
+          wideColorGamut: cssWideGamut,
+        };
       }
     }
+
+    const logicalWidth =
+      typeof window !== 'undefined' ? window.innerWidth : null;
+    const logicalHeight =
+      typeof window !== 'undefined' ? window.innerHeight : null;
+    const screenWidth =
+      typeof window !== 'undefined' && window.screen?.width > 0
+        ? Math.round(window.screen.width * dpr)
+        : null;
+    const screenHeight =
+      typeof window !== 'undefined' && window.screen?.height > 0
+        ? Math.round(window.screen.height * dpr)
+        : null;
+
     return {
       platform: 'web',
-      devicePixelRatio:
-        typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      devicePixelRatio: dpr,
+      logicalWidth,
+      logicalHeight,
+      viewportPhysicalWidth:
+        logicalWidth !== null ? Math.round(logicalWidth * dpr) : null,
+      viewportPhysicalHeight:
+        logicalHeight !== null ? Math.round(logicalHeight * dpr) : null,
+      physicalWidth: screenWidth,
+      physicalHeight: screenHeight,
+      wideColorGamut: cssWideGamut,
+      activeRefreshRateHz: null,
+      preferredRefreshRateHz: null,
+      powerSaveMode: null,
+      supportedModes: [],
+      frameMetrics: null,
     };
   }
 
@@ -1152,7 +1538,10 @@ class PlaybackBridge {
   }
 
   private applyDeckOutputGain(deck: WebDeck): void {
-    const linear = Math.max(0, Math.min(2.5, deck.rgLinear * deck.fadeScalar));
+    const linear = Math.max(
+      0,
+      Math.min(2.5, deck.rgLinear * deck.fadeScalar)
+    );
     if (deck.deckGainNode && this.webAudioCtx) {
       deck.audio.volume = 1;
       deck.deckGainNode.gain.setTargetAtTime(
@@ -1245,7 +1634,8 @@ class PlaybackBridge {
               ? 'highshelf'
               : 'peaking';
           filter.frequency.value = freq;
-          filter.Q.value = 1.1;
+          filter.Q.value =
+            idx === 0 || idx === WEB_EQ_FREQS.length - 1 ? 0.707 : 1.414;
           return filter;
         });
 

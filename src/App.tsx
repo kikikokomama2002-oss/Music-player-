@@ -5,10 +5,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ChangeEvent,
+  type ReactNode,
 } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { BookmarksView } from './components/BookmarksView';
+import { CadenceWrappedModal } from './components/CadenceWrappedModal';
 import { DuplicateFinderModal } from './components/DuplicateFinderModal';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import {
@@ -23,6 +26,7 @@ import { NowPlayingModal } from './components/NowPlayingModal';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistsView } from './components/PlaylistsView';
 import { QueuePanel } from './components/QueuePanel';
+import { ScrollRiseProvider } from './components/ScrollRise';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { StudioEqView } from './components/StudioEqView';
@@ -136,10 +140,13 @@ import {
   applyAccentThemeToDocument,
   DEFAULT_ACCENT_PRESET_ID,
   DEFAULT_CUSTOM_ACCENT_HEX,
+  resolveAccentPalette,
+  resolveWidgetAppearancePayload,
   sanitizeAccentSettings,
 } from './utils/accentTheme';
 import {
   INITIAL_NAV_STATE,
+  areNavEntriesEqual,
   getNavEntryLabel,
   getPreviousNavEntry,
   popNavEntry,
@@ -148,6 +155,16 @@ import {
   type NavEntry,
   type NavState,
 } from './utils/navigationStack';
+import { buildTrackSearchSuggestions } from './utils/searchSuggestions';
+import {
+  HORIZONTAL_TRANSITION_DURATION_MS,
+  HORIZONTAL_TRANSITION_EASING,
+  getMainSectionIndexForView,
+  getNavEntryScrollKey,
+  resolveMainSwipeTargetView,
+  resolveSectionTransitionDirection,
+} from './utils/swipeNavigation';
+import { useHorizontalSwipeNavigation } from './hooks/useHorizontalSwipeNavigation';
 import { useSwipeDownDismiss } from './hooks/useSwipeDownDismiss';
 
 const STORAGE_KEYS = {
@@ -216,18 +233,144 @@ function getDefaultSettings(): AppSettings {
   };
 }
 
+function PaneScrollSync({
+  scrollEl,
+  interactive,
+  resetKey,
+  onSync,
+}: {
+  scrollEl: HTMLElement | null;
+  interactive: boolean;
+  resetKey: string;
+  onSync: () => void;
+}) {
+  const onSyncRef = useRef(onSync);
+  onSyncRef.current = onSync;
+
+  useLayoutEffect(() => {
+    if (scrollEl) {
+      onSyncRef.current();
+    }
+  }, [scrollEl, interactive, resetKey]);
+
+  return null;
+}
+
+function MainScrollPane({
+  entry,
+  interactive,
+  paused,
+  activeView,
+  selectedFolderPath,
+  canGoBack,
+  bindPrimaryRef,
+  restoreScroll,
+  onScrollPosition,
+  style,
+  className,
+  testId,
+  children,
+}: {
+  entry: NavEntry;
+  interactive: boolean;
+  paused: boolean;
+  activeView: ViewTab;
+  selectedFolderPath: string | null;
+  canGoBack: boolean;
+  bindPrimaryRef: (el: HTMLElement | null) => void;
+  restoreScroll: (el: HTMLElement | null, entry: NavEntry) => void;
+  onScrollPosition: (entry: NavEntry, scrollTop: number) => void;
+  style: CSSProperties;
+  className: string;
+  testId?: string;
+  children: ReactNode;
+}) {
+  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
+  const scrollElRef = useRef<HTMLElement | null>(null);
+  const resetKey = getNavEntryScrollKey(entry);
+  const latestRef = useRef({
+    entry,
+    interactive,
+    bindPrimaryRef,
+    restoreScroll,
+  });
+  latestRef.current = {
+    entry,
+    interactive,
+    bindPrimaryRef,
+    restoreScroll,
+  };
+
+  const syncScrollAndPrimaryRef = useCallback(() => {
+    const el = scrollElRef.current;
+    const {
+      interactive: isInteractive,
+      bindPrimaryRef: bind,
+      restoreScroll: restore,
+      entry: curEntry,
+    } = latestRef.current;
+    if (isInteractive) {
+      bind(el);
+    }
+    if (el) {
+      restore(el, curEntry);
+    }
+  }, []);
+
+  const handleMainRef = useCallback((el: HTMLElement | null) => {
+    scrollElRef.current = el;
+    syncScrollAndPrimaryRef();
+    setScrollEl((prev) => (prev === el ? prev : el));
+  }, [syncScrollAndPrimaryRef]);
+
+  return (
+    <main
+      ref={handleMainRef}
+      data-testid={testId}
+      data-current-view={interactive ? activeView : undefined}
+      data-pane-view={entry.view}
+      data-current-folder={
+        interactive ? selectedFolderPath ?? undefined : undefined
+      }
+      data-can-go-back={interactive ? canGoBack : undefined}
+      aria-hidden={interactive ? undefined : true}
+      inert={!interactive ? true : undefined}
+      onScroll={(e) => {
+        if (interactive) {
+          onScrollPosition(entry, e.currentTarget.scrollTop);
+        }
+      }}
+      style={style}
+      className={className}
+    >
+      <ScrollRiseProvider
+        scrollContainer={interactive ? scrollEl : null}
+        active={interactive}
+        paused={paused}
+        resetKey={resetKey}
+      >
+        <PaneScrollSync
+          scrollEl={scrollEl}
+          interactive={interactive}
+          resetKey={resetKey}
+          onSync={syncScrollAndPrimaryRef}
+        />
+        {children}
+      </ScrollRiseProvider>
+    </main>
+  );
+}
+
 const DEFAULT_EFFECTS: AudioEffectsState = {
   enabled: true,
   equalizerSupported: true,
   minLevelMb: -1200,
   maxLevelMb: 1200,
-  bands: [
-    { index: 0, centerFreqHz: 60, levelMb: 0 },
-    { index: 1, centerFreqHz: 230, levelMb: 0 },
-    { index: 2, centerFreqHz: 910, levelMb: 0 },
-    { index: 3, centerFreqHz: 3600, levelMb: 0 },
-    { index: 4, centerFreqHz: 14000, levelMb: 0 },
-  ],
+  bands: [60, 230, 910, 3600, 14000].map((centerFreqHz, index) => ({
+    index,
+    centerFreqHz,
+    levelMb: 0,
+  })),
   bassBoostSupported: true,
   bassBoostStrength: 0,
   virtualizerSupported: false,
@@ -275,8 +418,14 @@ export default function App() {
   const selectedFolderPath = navState.current.folderPath ?? null;
   const selectedPlaylistId = navState.current.playlistId ?? null;
   const [playlistCreateTrigger, setPlaylistCreateTrigger] = useState(0);
+  const [highlightedTrackState, setHighlightedTrackState] = useState<{
+    id: string;
+    nonce: number;
+  } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [homeSearchQuery, setHomeSearchQuery] = useState('');
+  const [searchDismissNonce, setSearchDismissNonce] = useState(0);
   const [sortField, setSortField] = useState<SortField>(() =>
     readStorage<SortField>(STORAGE_KEYS.sortField, 'title')
   );
@@ -378,11 +527,13 @@ export default function App() {
   const [muted, setMuted] = useState(false);
 
   const [effects, setEffects] = useState<AudioEffectsState>(DEFAULT_EFFECTS);
+
   const [rawLyrics, setRawLyrics] = useState('');
   const [lyricsRefreshNonce, setLyricsRefreshNonce] = useState(0);
 
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const [detailsTrack, setDetailsTrack] = useState<Track | null>(null);
   const [tagEditorTracks, setTagEditorTracks] = useState<Track[]>([]);
   const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
@@ -412,6 +563,26 @@ export default function App() {
 
   const mainStageRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const scrollPositionsRef = useRef<Record<string, number>>({});
+  const transitionTimerRef = useRef<number | null>(null);
+  const snapBackTimerRef = useRef<number | null>(null);
+  const transitionCounterRef = useRef(0);
+  const [horizontalTransition, setHorizontalTransition] = useState<{
+    id: number;
+    outgoingEntry: NavEntry;
+    direction: 'left' | 'right';
+    startOffsetX: number;
+    phase: 'prepare' | 'animating';
+    stageWidth: number;
+  } | null>(null);
+  const [horizontalSnapBack, setHorizontalSnapBack] = useState<{
+    id: number;
+    previewEntry: NavEntry | null;
+    direction: 'left' | 'right';
+    startOffsetX: number;
+    phase: 'prepare' | 'animating';
+    stageWidth: number;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const lyricsPickerRef = useRef<HTMLInputElement | null>(null);
@@ -429,9 +600,20 @@ export default function App() {
   navStateRef.current = navState;
   const [, setStatsViewPulse] = useState(0);
   const playbackRestoredRef = useRef(false);
+  const bootSpeedSyncedRef = useRef(false);
   const queueSyncReadyRef = useRef(false);
   const isScanningRef = useRef(false);
   const lastAutoScanAtRef = useRef(0);
+  const lastLibraryViewRef = useRef<ViewTab>('tracks');
+  if (
+    activeView === 'tracks' ||
+    activeView === 'albums' ||
+    activeView === 'artists' ||
+    activeView === 'folders' ||
+    activeView === 'favorites'
+  ) {
+    lastLibraryViewRef.current = activeView;
+  }
   const startupSettingsRef = useRef({
     resumeOnStartup: settings.resumeOnStartup,
     defaultPlaybackSpeed: settings.defaultPlaybackSpeed,
@@ -442,6 +624,12 @@ export default function App() {
     ) ?? initialQueuesState.queues[0]
   );
 
+  useEffect(() => {
+    if (!highlightedTrackState) return;
+    const t = window.setTimeout(() => setHighlightedTrackState(null), 4500);
+    return () => window.clearTimeout(t);
+  }, [highlightedTrackState]);
+
   // Listen to OS theme preference changes
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -451,6 +639,15 @@ export default function App() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  const activeAccentPresetId =
+    settings.accentPresetId ?? DEFAULT_ACCENT_PRESET_ID;
+  const activeAccentHex =
+    settings.customAccentHex ?? DEFAULT_CUSTOM_ACCENT_HEX;
+  const resolvedActivePalette = useMemo(
+    () => resolveAccentPalette(activeAccentPresetId, activeAccentHex, theme),
+    [activeAccentPresetId, activeAccentHex, theme]
+  );
+
   // Apply Tailwind dark class + dynamic accent palette synchronously before paint
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -459,13 +656,17 @@ export default function App() {
     } else {
       root.classList.remove('dark');
     }
-    applyAccentThemeToDocument(
-      theme,
-      settings.accentPresetId ?? DEFAULT_ACCENT_PRESET_ID,
-      settings.customAccentHex ?? DEFAULT_CUSTOM_ACCENT_HEX
+    applyAccentThemeToDocument(theme, activeAccentPresetId, activeAccentHex);
+    void playbackBridge.syncWidgetTheme(
+      resolveWidgetAppearancePayload(
+        settings.themePreference,
+        theme,
+        activeAccentPresetId,
+        activeAccentHex
+      )
     );
     writeStorage(STORAGE_KEYS.theme, theme);
-  }, [theme, settings.accentPresetId, settings.customAccentHex]);
+  }, [theme, settings.themePreference, activeAccentPresetId, activeAccentHex]);
 
   // Persist user preferences & settings
   useEffect(() => writeStorage(STORAGE_KEYS.settings, settings), [settings]);
@@ -702,7 +903,9 @@ export default function App() {
           setCurrentTrackId(snap.currentTrackId);
           setShuffle(snap.shuffle);
           setRepeatMode(snap.repeatMode);
-          setPlaybackSpeed(snap.playbackSpeed);
+          if (bootSpeedSyncedRef.current) {
+            setPlaybackSpeed(snap.playbackSpeed);
+          }
           setSleepTimerEndAtMs(snap.sleepTimerEndAtMs);
         },
         (msg) => {
@@ -797,6 +1000,9 @@ export default function App() {
           ? savedActiveQueue.repeatMode
           : fallbackPersisted?.repeatMode || 'all';
 
+      const targetBootSpeed = defaultPlaybackSpeed || 1.0;
+      let restoredPlayback = false;
+
       if (
         resumeOnStartup &&
         !playbackRestoredRef.current &&
@@ -810,6 +1016,7 @@ export default function App() {
             : validQueueIds[0] ?? null;
 
         if (targetId) {
+          restoredPlayback = true;
           const finalQueueIds = validQueueIds.includes(targetId)
             ? validQueueIds
             : [targetId, ...validQueueIds];
@@ -821,9 +1028,7 @@ export default function App() {
           setCurrentTrackId(targetId);
           setShuffle(candidateShuffle);
           setRepeatMode(candidateRepeat);
-          setPlaybackSpeed(
-            fallbackPersisted?.playbackSpeed || defaultPlaybackSpeed || 1.0
-          );
+          setPlaybackSpeed(targetBootSpeed);
 
           await playbackBridge.restorePlaybackState(
             resolvedQueue,
@@ -832,13 +1037,18 @@ export default function App() {
             {
               shuffle: candidateShuffle,
               repeatMode: candidateRepeat,
-              speed:
-                fallbackPersisted?.playbackSpeed || defaultPlaybackSpeed || 1.0,
+              speed: targetBootSpeed,
             }
           );
         }
       }
 
+      if (!restoredPlayback) {
+        setPlaybackSpeed(targetBootSpeed);
+        await playbackBridge.setPlaybackSpeed(targetBootSpeed);
+      }
+
+      bootSpeedSyncedRef.current = true;
       queueSyncReadyRef.current = true;
       await refreshEffectsState();
     };
@@ -977,17 +1187,136 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+      if (snapBackTimerRef.current !== null) {
+        window.clearTimeout(snapBackTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!horizontalTransition || horizontalTransition.phase !== 'prepare') return;
+    const activeId = horizontalTransition.id;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setHorizontalTransition((prev) =>
+          prev && prev.id === activeId ? { ...prev, phase: 'animating' } : prev
+        );
+      });
+    });
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+    }
+    transitionTimerRef.current = window.setTimeout(() => {
+      transitionTimerRef.current = null;
+      setHorizontalTransition((prev) =>
+        prev && prev.id === activeId ? null : prev
+      );
+    }, HORIZONTAL_TRANSITION_DURATION_MS + 60);
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [horizontalTransition?.id, horizontalTransition?.phase]);
+
+  useEffect(() => {
+    if (!horizontalSnapBack || horizontalSnapBack.phase !== 'prepare') return;
+    const activeId = horizontalSnapBack.id;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setHorizontalSnapBack((prev) =>
+          prev && prev.id === activeId ? { ...prev, phase: 'animating' } : prev
+        );
+      });
+    });
+    if (snapBackTimerRef.current !== null) {
+      window.clearTimeout(snapBackTimerRef.current);
+    }
+    snapBackTimerRef.current = window.setTimeout(() => {
+      snapBackTimerRef.current = null;
+      setHorizontalSnapBack((prev) =>
+        prev && prev.id === activeId ? null : prev
+      );
+    }, HORIZONTAL_TRANSITION_DURATION_MS + 40);
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [horizontalSnapBack?.id, horizontalSnapBack?.phase]);
+
   const navigateToEntry = useCallback(
     (
       nextEntry: NavEntry,
       opts?: {
         replaceIfSameView?: boolean;
+        horizontalDirection?: 'left' | 'right' | null;
+        releaseOffsetX?: number;
+        skipHorizontalAnimation?: boolean;
       }
     ) => {
-      setNavState((prev) => pushNavEntry(prev, nextEntry, opts));
-      if (mainScrollRef.current) {
-        mainScrollRef.current.scrollTop = 0;
+      const prevState = navStateRef.current;
+      const nextState = pushNavEntry(prevState, nextEntry, opts);
+      if (areNavEntriesEqual(prevState.current, nextState.current)) {
+        return;
       }
+
+      if (mainScrollRef.current) {
+        scrollPositionsRef.current[getNavEntryScrollKey(prevState.current)] =
+          mainScrollRef.current.scrollTop;
+      }
+
+      if (
+        nextState.current.view === 'album-detail' ||
+        nextState.current.view === 'artist-detail' ||
+        (nextState.current.view === 'folders' && nextState.current.folderPath)
+      ) {
+        scrollPositionsRef.current[getNavEntryScrollKey(nextState.current)] = 0;
+      }
+
+      if (prevState.current.view === 'home' && nextState.current.view !== 'home') {
+        setSearchDismissNonce((n) => n + 1);
+      }
+
+      const dir = opts?.skipHorizontalAnimation
+        ? null
+        : opts?.horizontalDirection !== undefined
+        ? opts.horizontalDirection
+        : resolveSectionTransitionDirection(
+            prevState.current.view,
+            nextState.current.view
+          );
+
+      if (snapBackTimerRef.current !== null) {
+        window.clearTimeout(snapBackTimerRef.current);
+        snapBackTimerRef.current = null;
+      }
+      setHorizontalSnapBack(null);
+
+      if (dir) {
+        const stageWidth =
+          mainStageRef.current?.clientWidth ||
+          (typeof window !== 'undefined' ? window.innerWidth : 400);
+        const nextId = ++transitionCounterRef.current;
+        setHorizontalTransition({
+          id: nextId,
+          outgoingEntry: prevState.current,
+          direction: dir,
+          startOffsetX: opts?.releaseOffsetX ?? 0,
+          phase: 'prepare',
+          stageWidth,
+        });
+      } else {
+        setHorizontalTransition(null);
+      }
+
+      navStateRef.current = nextState;
+      setNavState(nextState);
     },
     []
   );
@@ -1001,6 +1330,10 @@ export default function App() {
 
   // Android hardware back, Escape key, and global swipe-down dismissal without stopping playback
   const handleDismissTopOverlay = useCallback(() => {
+    if (wrappedOpen) {
+      setWrappedOpen(false);
+      return true;
+    }
     if (tagEditorTracks.length > 0) {
       setTagEditorTracks([]);
       return true;
@@ -1036,6 +1369,7 @@ export default function App() {
     }
     return false;
   }, [
+    wrappedOpen,
     tagEditorTracks.length,
     duplicateModalOpen,
     pendingBackup,
@@ -1045,7 +1379,8 @@ export default function App() {
   ]);
 
   const hasModalOverlay = Boolean(
-    tagEditorTracks.length > 0 ||
+    wrappedOpen ||
+      tagEditorTracks.length > 0 ||
       duplicateModalOpen ||
       pendingBackup ||
       detailsTrack ||
@@ -1296,16 +1631,11 @@ export default function App() {
         setRawTracks(deduplicateTracks(refreshed));
       });
     }
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      if (
-        patch.defaultPlaybackSpeed !== undefined &&
-        patch.defaultPlaybackSpeed !== prev.defaultPlaybackSpeed
-      ) {
-        void playbackBridge.setPlaybackSpeed(patch.defaultPlaybackSpeed);
-      }
-      return next;
-    });
+    if (patch.defaultPlaybackSpeed !== undefined) {
+      setPlaybackSpeed(patch.defaultPlaybackSpeed);
+      void playbackBridge.setPlaybackSpeed(patch.defaultPlaybackSpeed);
+    }
+    setSettings((prev) => ({ ...prev, ...patch }));
   };
 
   const handleRequestPermissions = async () => {
@@ -1919,16 +2249,6 @@ export default function App() {
     [navigateToView]
   );
 
-  const handleUpdateSmartPlaylistSettings = useCallback(
-    (patch: Partial<SmartPlaylistSettings>) => {
-      setSmartPlaylistSettings((prev) =>
-        sanitizeSmartPlaylistSettings({ ...prev, ...patch })
-      );
-      setStatusNotice('Smart playlist rules updated.');
-    },
-    []
-  );
-
   // Playback Bookmarks & Listening Stats Handlers
   const handleCreateBookmark = useCallback(
     (input: {
@@ -2302,6 +2622,9 @@ export default function App() {
       if (nextState.bookmarks) setBookmarks(nextState.bookmarks);
       if (nextState.listeningStats) setListeningStats(nextState.listeningStats);
 
+      const restoredSpeed = nextState.settings.defaultPlaybackSpeed || 1;
+      setPlaybackSpeed(restoredSpeed);
+
       const targetQueue =
         nextState.savedQueues.find((q) => q.id === nextState.activeQueueId) ??
         nextState.savedQueues[0];
@@ -2327,14 +2650,17 @@ export default function App() {
             {
               shuffle: targetQueue.shuffle,
               repeatMode: targetQueue.repeatMode,
-              speed: nextState.settings.defaultPlaybackSpeed || 1,
+              speed: restoredSpeed,
             }
           );
         } else {
           setCurrentTrackId(null);
           void playbackBridge.pause();
           void playbackBridge.updateQueue([], 0);
+          void playbackBridge.setPlaybackSpeed(restoredSpeed);
         }
+      } else {
+        void playbackBridge.setPlaybackSpeed(restoredSpeed);
       }
 
       setPendingBackup(null);
@@ -2506,14 +2832,17 @@ export default function App() {
   const handleToggleCurrentFavorite = useCallback(() => {
     if (currentTrackIdRef.current) handleToggleFavorite(currentTrackIdRef.current);
   }, [handleToggleFavorite]);
-  const handleChangeSpeed = useCallback(
-    (sp: number) => void playbackBridge.setPlaybackSpeed(sp),
-    []
-  );
+  const handleChangeSpeed = useCallback((sp: number) => {
+    setPlaybackSpeed(sp);
+    setSettings((prev) =>
+      prev.defaultPlaybackSpeed === sp
+        ? prev
+        : { ...prev, defaultPlaybackSpeed: sp }
+    );
+    void playbackBridge.setPlaybackSpeed(sp);
+  }, []);
   const handleSetSleepTimer = useCallback((mins: number) => {
-    void playbackBridge.setSleepTimer(mins).then((endAt) => {
-      setSleepTimerEndAtMs(endAt);
-    });
+    void playbackBridge.setSleepTimer(mins).then(setSleepTimerEndAtMs);
   }, []);
   const handlePlayTrackVoid = useCallback(
     (id: string, qIds?: string[]) => void handlePlayTrack(id, qIds),
@@ -2559,6 +2888,93 @@ export default function App() {
     (t: Track) => void handleClearTrackCustomLyrics(t),
     [handleClearTrackCustomLyrics]
   );
+
+  const showSearchSuggestions =
+    activeView === 'home' ||
+    activeView === 'tracks' ||
+    activeView === 'albums' ||
+    activeView === 'artists' ||
+    activeView === 'folders' ||
+    activeView === 'favorites';
+
+  const activeTopBarSearchQuery =
+    activeView === 'home' ? homeSearchQuery : searchQuery;
+
+  const searchSuggestions = useMemo(
+    () =>
+      showSearchSuggestions && activeTopBarSearchQuery.trim().length > 0
+        ? buildTrackSearchSuggestions(tracks, activeTopBarSearchQuery, 8)
+        : [],
+    [showSearchSuggestions, tracks, activeTopBarSearchQuery]
+  );
+
+  const handleSelectSearchSuggestion = useCallback(
+    (track: Track) => {
+      setHomeSearchQuery('');
+      setSearchQuery('');
+      setFilters(DEFAULT_LIBRARY_FILTERS);
+      setSearchDismissNonce((n) => n + 1);
+      navigateToEntry(
+        { view: 'tracks' },
+        { replaceIfSameView: activeViewRef.current === 'tracks' }
+      );
+      setHighlightedTrackState({ id: track.id, nonce: Date.now() });
+    },
+    [navigateToEntry]
+  );
+
+  const swipeLeftTarget = resolveMainSwipeTargetView(
+    activeView,
+    'left',
+    lastLibraryViewRef.current
+  );
+  const swipeRightTarget = resolveMainSwipeTargetView(
+    activeView,
+    'right',
+    lastLibraryViewRef.current
+  );
+
+  const horizontalPageSwipe = useHorizontalSwipeNavigation({
+    enabled: !hasModalOverlay && getMainSectionIndexForView(activeView) >= 0,
+    canSwipeLeft: Boolean(swipeLeftTarget),
+    canSwipeRight: Boolean(swipeRightTarget),
+    boundaryRef: mainStageRef,
+    ignoreHorizontalScrollers: true,
+    fullWidthDrag: true,
+    onSwipeLeft: (releaseOffsetX) => {
+      if (swipeLeftTarget) {
+        navigateToEntry(
+          { view: swipeLeftTarget },
+          { horizontalDirection: 'left', releaseOffsetX }
+        );
+      }
+    },
+    onSwipeRight: (releaseOffsetX) => {
+      if (swipeRightTarget) {
+        navigateToEntry(
+          { view: swipeRightTarget },
+          { horizontalDirection: 'right', releaseOffsetX }
+        );
+      }
+    },
+    onSwipeCancel: (releaseOffsetX) => {
+      if (releaseOffsetX === 0) return;
+      const dir: 'left' | 'right' = releaseOffsetX < 0 ? 'left' : 'right';
+      const targetView = dir === 'left' ? swipeLeftTarget : swipeRightTarget;
+      const stageWidth =
+        mainStageRef.current?.clientWidth ||
+        (typeof window !== 'undefined' ? window.innerWidth : 400);
+      const nextId = ++transitionCounterRef.current;
+      setHorizontalSnapBack({
+        id: nextId,
+        previewEntry: targetView ? { view: targetView } : null,
+        direction: dir,
+        startOffsetX: releaseOffsetX,
+        phase: 'prepare',
+        stageWidth,
+      });
+    },
+  });
 
   return (
     <div className="h-screen w-full flex flex-col bg-[#ECECF1] text-[#111114] dark:bg-[#08080A] dark:text-[#F4F4F7] overflow-hidden">
@@ -2629,14 +3045,21 @@ export default function App() {
 
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white dark:bg-[#111115] lg:my-2 lg:mr-2 lg:rounded-2xl lg:border lg:border-black/[0.06] lg:dark:border-white/[0.06] lg:shadow-xs">
           <TopBar
-            searchQuery={searchQuery}
+            searchQuery={activeTopBarSearchQuery}
             searchPlaceholder="Filter local tracks, artists, albums, folders..."
+            searchSuggestions={searchSuggestions}
+            showSearchSuggestions={showSearchSuggestions}
+            dismissNonce={searchDismissNonce}
             queueCount={queueTracks.length}
             isQueueOpen={isQueueOpen}
             isScanning={isScanning}
             isNativeAndroid={playbackBridge.isNativeAndroid}
             theme={theme}
             onSearchChange={(q) => {
+              if (activeViewRef.current === 'home') {
+                setHomeSearchQuery(q);
+                return;
+              }
               setSearchQuery(q);
               if (
                 q.trim() &&
@@ -2648,11 +3071,18 @@ export default function App() {
               }
             }}
             onSearchSubmit={(q) => {
-              setSearchQuery(q);
-              if (q.trim() && activeView === 'home') {
-                navigateToView('tracks');
+              if (activeViewRef.current === 'home') {
+                setHomeSearchQuery('');
+                setSearchDismissNonce((n) => n + 1);
+                setSearchQuery(q);
+                if (q.trim()) {
+                  navigateToView('tracks');
+                }
+                return;
               }
+              setSearchQuery(q);
             }}
+            onSelectSuggestion={handleSelectSearchSuggestion}
             onToggleQueue={() => setIsQueueOpen((o) => !o)}
             onRescan={() => void performScan(true)}
             onImportFiles={() => fileInputRef.current?.click()}
@@ -2761,6 +3191,7 @@ export default function App() {
                         );
                       }}
                       onOpenFolderInTracks={handleOpenFolderInTracks}
+                      onOpenWrapped={() => setWrappedOpen(true)}
                     />
                   )}
 
@@ -2802,6 +3233,12 @@ export default function App() {
                       totalUnfilteredCount={tracks.length}
                       onChangeFilters={setFilters}
                       onClearFilters={() => setFilters(DEFAULT_LIBRARY_FILTERS)}
+                      highlightedTrackId={
+                        interactive ? highlightedTrackState?.id ?? null : null
+                      }
+                      highlightNonce={
+                        interactive ? highlightedTrackState?.nonce ?? 0 : 0
+                      }
                       emptyMessage={
                         tracks.length === 0
                           ? 'Your local library is empty. Import audio files or scan your device storage.'
@@ -2895,7 +3332,6 @@ export default function App() {
                     <PlaylistsView
                       playlists={playlists}
                       smartPlaylists={evaluatedSmartPlaylists}
-                      smartPlaylistSettings={smartPlaylistSettings}
                       selectedPlaylistId={entryPlaylistId}
                       allTracks={allLibraryTracks}
                       currentTrackId={currentTrackId}
@@ -2908,7 +3344,6 @@ export default function App() {
                       onAddTrackToPlaylist={handleAddTrackToPlaylist}
                       onRemoveTrackFromPlaylist={handleRemoveTrackFromPlaylist}
                       onMovePlaylistTrack={handleMovePlaylistTrack}
-                      onUpdateSmartPlaylistSettings={handleUpdateSmartPlaylistSettings}
                       onPlayPlaylist={(ids, shuf) => {
                         if (ids.length > 0) {
                           void handlePlayTrack(ids[0], ids, shuf);
@@ -2980,6 +3415,7 @@ export default function App() {
                       onOpenArtist={handleOpenArtist}
                       onResetStats={handleResetListeningStats}
                       onNavigateTracks={() => navigateToView('tracks')}
+                      onOpenWrapped={() => setWrappedOpen(true)}
                     />
                   )}
 
@@ -3049,10 +3485,302 @@ export default function App() {
             const revealOpacity =
               0.62 + 0.38 * Math.min(1, pageSwipe.dragOffsetPx / 180);
 
+            const stageW =
+              horizontalTransition?.stageWidth ||
+              horizontalSnapBack?.stageWidth ||
+              mainStageRef.current?.clientWidth ||
+              (typeof window !== 'undefined' ? window.innerWidth : 400);
+
+            const horizontalDragX = !isRevealingPrevious
+              ? horizontalPageSwipe.dragOffsetX
+              : 0;
+            const dragPreviewView =
+              horizontalPageSwipe.isDragging && horizontalDragX !== 0
+                ? horizontalDragX < 0
+                  ? swipeLeftTarget
+                  : swipeRightTarget
+                : null;
+            const dragPreviewEntry: NavEntry | null = dragPreviewView
+              ? { view: dragPreviewView }
+              : null;
+
+            const currentSlotKey = `stage-pane-${navState.current.view}`;
+            const outgoingSlotKey = horizontalTransition
+              ? `stage-pane-${horizontalTransition.outgoingEntry.view}`
+              : null;
+            const previewEntry = horizontalSnapBack
+              ? horizontalSnapBack.previewEntry
+              : dragPreviewEntry;
+            const previewSlotKey = previewEntry
+              ? `stage-pane-${previewEntry.view}`
+              : null;
+
+            const horizontalEasing = `${HORIZONTAL_TRANSITION_DURATION_MS}ms ${HORIZONTAL_TRANSITION_EASING}`;
+
+            let currentTransform = 'translate3d(0, 0, 0)';
+            let currentTransition = 'none';
+            let currentOpacity = 1;
+            let currentShadow = false;
+
+            if (isRevealingPrevious) {
+              currentTransform = `translate3d(0, ${pageSwipe.dragOffsetPx}px, 0)`;
+              currentTransition =
+                pageSwipe.isDragging || pageSwipe.suppressTransition
+                  ? 'none'
+                  : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)';
+            } else if (horizontalPageSwipe.isDragging && horizontalDragX !== 0) {
+              currentTransform = `translate3d(${horizontalDragX}px, 0, 0)`;
+              currentTransition = 'none';
+            } else if (horizontalSnapBack) {
+              if (horizontalSnapBack.phase === 'prepare') {
+                currentTransform = `translate3d(${horizontalSnapBack.startOffsetX}px, 0, 0)`;
+                currentTransition = 'none';
+              } else {
+                currentTransform = 'translate3d(0, 0, 0)';
+                currentTransition = `transform ${horizontalEasing}`;
+              }
+            } else if (horizontalTransition) {
+              const offsetIn =
+                horizontalTransition.direction === 'left'
+                  ? horizontalTransition.startOffsetX + horizontalTransition.stageWidth
+                  : horizontalTransition.startOffsetX - horizontalTransition.stageWidth;
+              if (horizontalTransition.phase === 'prepare') {
+                currentTransform = `translate3d(${offsetIn}px, 0, 0)`;
+                currentTransition = 'none';
+                currentShadow = true;
+              } else {
+                currentTransform = 'translate3d(0, 0, 0)';
+                currentTransition = `transform ${horizontalEasing}`;
+                currentShadow = true;
+              }
+            }
+
+            let outgoingTransform = 'translate3d(0, 0, 0)';
+            let outgoingTransition = 'none';
+            let outgoingOpacity = 1;
+            if (horizontalTransition) {
+              const targetOut =
+                horizontalTransition.direction === 'left' ? -stageW : stageW;
+              if (horizontalTransition.phase === 'prepare') {
+                outgoingTransform = `translate3d(${horizontalTransition.startOffsetX}px, 0, 0)`;
+                outgoingTransition = 'none';
+                outgoingOpacity = 1;
+              } else {
+                outgoingTransform = `translate3d(${targetOut}px, 0, 0)`;
+                outgoingTransition = `transform ${horizontalEasing}, opacity ${horizontalEasing}`;
+                outgoingOpacity = 0.88;
+              }
+            }
+
+            let previewTransform = `translate3d(${stageW}px, 0, 0)`;
+            let previewTransition = 'none';
+            let previewOpacity = 1;
+            if (horizontalSnapBack && previewEntry) {
+              const hiddenPos =
+                horizontalSnapBack.direction === 'left' ? stageW : -stageW;
+              const startPos =
+                horizontalSnapBack.direction === 'left'
+                  ? horizontalSnapBack.startOffsetX + stageW
+                  : horizontalSnapBack.startOffsetX - stageW;
+              if (horizontalSnapBack.phase === 'prepare') {
+                previewTransform = `translate3d(${startPos}px, 0, 0)`;
+                previewTransition = 'none';
+              } else {
+                previewTransform = `translate3d(${hiddenPos}px, 0, 0)`;
+                previewTransition = `transform ${horizontalEasing}, opacity ${horizontalEasing}`;
+                previewOpacity = 0.9;
+              }
+            } else if (previewEntry && horizontalPageSwipe.isDragging) {
+              const pos =
+                horizontalDragX < 0
+                  ? horizontalDragX + stageW
+                  : horizontalDragX - stageW;
+              previewTransform = `translate3d(${pos}px, 0, 0)`;
+              previewTransition = 'none';
+            }
+
+            const isHorizontalBusy = Boolean(
+              horizontalPageSwipe.isDragging ||
+                horizontalTransition ||
+                horizontalSnapBack
+            );
+
+            const bindPrimaryScrollRef = (el: HTMLElement | null) => {
+              mainScrollRef.current = el;
+            };
+
+            const restorePaneScroll = (
+              el: HTMLElement | null,
+              entry: NavEntry
+            ) => {
+              if (!el) return;
+              const scrollKey = getNavEntryScrollKey(entry);
+              if (el.dataset.restoredScrollKey !== scrollKey) {
+                el.dataset.restoredScrollKey = scrollKey;
+                const saved = scrollPositionsRef.current[scrollKey] ?? 0;
+                if (el.scrollTop !== saved) {
+                  el.scrollTop = saved;
+                }
+              }
+            };
+
+            const handlePaneScrollPosition = (
+              entry: NavEntry,
+              scrollTop: number
+            ) => {
+              scrollPositionsRef.current[getNavEntryScrollKey(entry)] = scrollTop;
+            };
+
+            const renderPaneLayer = (opts: {
+              slotKey: string;
+              entry: NavEntry;
+              interactive: boolean;
+              zClass: string;
+              transform: string;
+              transition: string;
+              opacity?: number;
+              shadow?: boolean;
+              testId?: string;
+            }) => (
+              <MainScrollPane
+                key={opts.slotKey}
+                entry={opts.entry}
+                interactive={opts.interactive}
+                paused={Boolean(
+                  pageSwipe.isDragging ||
+                    pageSwipe.isClosing ||
+                    isHorizontalBusy
+                )}
+                activeView={activeView}
+                selectedFolderPath={selectedFolderPath}
+                canGoBack={Boolean(previousNavEntry)}
+                bindPrimaryRef={bindPrimaryScrollRef}
+                restoreScroll={restorePaneScroll}
+                onScrollPosition={handlePaneScrollPosition}
+                testId={opts.testId}
+                style={{
+                  transform: opts.transform,
+                  transition: opts.transition,
+                  opacity: opts.opacity,
+                  willChange:
+                    pageSwipe.isDragging ||
+                    pageSwipe.isClosing ||
+                    isHorizontalBusy
+                      ? 'transform, opacity'
+                      : 'auto',
+                }}
+                className={`absolute inset-0 ${opts.zClass} h-full overflow-y-auto overscroll-contain touch-pan-y pb-40 lg:pb-8 bg-white dark:bg-[#111115] ${
+                  !opts.interactive ? 'pointer-events-none select-none' : ''
+                } ${
+                  pageSwipe.isDragging || horizontalPageSwipe.isDragging
+                    ? 'select-none'
+                    : ''
+                } ${
+                  opts.shadow
+                    ? 'shadow-[0_0_32px_rgba(0,0,0,0.16)] dark:shadow-[0_0_36px_rgba(0,0,0,0.55)]'
+                    : ''
+                } ${
+                  opts.interactive && isRevealingPrevious
+                    ? 'rounded-t-2xl shadow-[0_-12px_36px_rgba(0,0,0,0.22)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]'
+                    : ''
+                }`}
+              >
+                {opts.interactive &&
+                  pageSwipe.dragOffsetPx > 12 &&
+                  previousNavEntry && (
+                    <div
+                      data-testid="swipe-back-indicator"
+                      aria-hidden="true"
+                      className="pointer-events-none sticky top-2 z-30 flex justify-end pr-4 sm:justify-center sm:pr-0 -mb-9"
+                    >
+                      <span
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-md backdrop-blur-md transition-colors ${
+                          pageSwipe.isReady
+                            ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                            : 'bg-black/75 text-white border border-white/10'
+                        }`}
+                      >
+                        <ArrowUp className="w-3 h-3 rotate-180" />
+                        <span>
+                          {pageSwipe.isReady
+                            ? `Release for ${getNavEntryLabel(previousNavEntry)}`
+                            : `Pull to return to ${getNavEntryLabel(previousNavEntry)}`}
+                        </span>
+                      </span>
+                    </div>
+                  )}
+                {renderNavEntry(opts.entry, opts.interactive)}
+              </MainScrollPane>
+            );
+
+            // Render layers in stable DOM order by key when outgoing/preview shares a view slot with drag -> commit
+            const currentNode = renderPaneLayer({
+              slotKey: currentSlotKey,
+              entry: navState.current,
+              interactive: true,
+              zClass: horizontalTransition ? 'z-20' : 'z-10',
+              transform: currentTransform,
+              transition: currentTransition,
+              opacity: currentOpacity,
+              shadow: currentShadow,
+            });
+
+            const outgoingNode =
+              horizontalTransition &&
+              outgoingSlotKey &&
+              outgoingSlotKey !== currentSlotKey
+                ? renderPaneLayer({
+                    slotKey: outgoingSlotKey,
+                    entry: horizontalTransition.outgoingEntry,
+                    interactive: false,
+                    zClass: 'z-10',
+                    transform: outgoingTransform,
+                    transition: outgoingTransition,
+                    opacity: outgoingOpacity,
+                    testId: 'swipe-outgoing-screen',
+                  })
+                : null;
+
+            const previewNode =
+              !horizontalTransition &&
+              previewEntry &&
+              previewSlotKey &&
+              previewSlotKey !== currentSlotKey
+                ? renderPaneLayer({
+                    slotKey: previewSlotKey,
+                    entry: previewEntry,
+                    interactive: false,
+                    zClass: 'z-20',
+                    transform: previewTransform,
+                    transition: previewTransition,
+                    opacity: previewOpacity,
+                    shadow: true,
+                    testId: 'swipe-preview-screen',
+                  })
+                : null;
+
             return (
               <div
                 ref={mainStageRef}
-                {...pageSwipe.bindSwipeHandlers}
+                data-horizontal-transitioning={
+                  horizontalTransition || horizontalSnapBack ? 'true' : 'false'
+                }
+                onPointerDown={(e) => {
+                  pageSwipe.bindSwipeHandlers.onPointerDown(e);
+                  horizontalPageSwipe.bindHorizontalSwipeHandlers.onPointerDown(e);
+                }}
+                onPointerMove={(e) => {
+                  pageSwipe.bindSwipeHandlers.onPointerMove(e);
+                  horizontalPageSwipe.bindHorizontalSwipeHandlers.onPointerMove(e);
+                }}
+                onPointerUp={(e) => {
+                  pageSwipe.bindSwipeHandlers.onPointerUp(e);
+                  horizontalPageSwipe.bindHorizontalSwipeHandlers.onPointerUp(e);
+                }}
+                onPointerCancel={(e) => {
+                  pageSwipe.bindSwipeHandlers.onPointerCancel(e);
+                  horizontalPageSwipe.bindHorizontalSwipeHandlers.onPointerCancel(e);
+                }}
                 className="relative flex-1 min-h-0 overflow-hidden"
               >
                 {isRevealingPrevious && previousNavEntry && (
@@ -3075,57 +3803,9 @@ export default function App() {
                   </div>
                 )}
 
-                <main
-                  ref={mainScrollRef}
-                  data-current-view={activeView}
-                  data-current-folder={selectedFolderPath ?? undefined}
-                  data-can-go-back={Boolean(previousNavEntry)}
-                  style={{
-                    transform:
-                      isRevealingPrevious
-                        ? `translate3d(0, ${pageSwipe.dragOffsetPx}px, 0)`
-                        : undefined,
-                    transition:
-                      pageSwipe.isDragging || pageSwipe.suppressTransition
-                        ? 'none'
-                        : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
-                    willChange:
-                      pageSwipe.isDragging || pageSwipe.isClosing
-                        ? 'transform'
-                        : 'auto',
-                  }}
-                  className={`relative z-10 h-full overflow-y-auto overscroll-contain touch-pan-y pb-40 lg:pb-8 bg-white dark:bg-[#111115] ${
-                    pageSwipe.isDragging ? 'select-none' : ''
-                  } ${
-                    isRevealingPrevious
-                      ? 'rounded-t-2xl shadow-[0_-12px_36px_rgba(0,0,0,0.22)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]'
-                      : ''
-                  }`}
-                >
-                  {pageSwipe.dragOffsetPx > 12 && previousNavEntry && (
-                    <div
-                      data-testid="swipe-back-indicator"
-                      aria-hidden="true"
-                      className="pointer-events-none sticky top-2 z-30 flex justify-end pr-4 sm:justify-center sm:pr-0 -mb-9"
-                    >
-                      <span
-                        className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-md backdrop-blur-md transition-colors ${
-                          pageSwipe.isReady
-                            ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                            : 'bg-black/75 text-white border border-white/10'
-                        }`}
-                      >
-                        <ArrowUp className="w-3 h-3 rotate-180" />
-                        <span>
-                          {pageSwipe.isReady
-                            ? `Release for ${getNavEntryLabel(previousNavEntry)}`
-                            : `Pull to return to ${getNavEntryLabel(previousNavEntry)}`}
-                        </span>
-                      </span>
-                    </div>
-                  )}
-                  {renderNavEntry(navState.current, true)}
-                </main>
+                {outgoingNode}
+                {currentNode}
+                {previewNode}
               </div>
             );
           })()}
@@ -3238,6 +3918,15 @@ export default function App() {
           setDetailsTrack(null);
           setTagEditorTracks([track]);
         }}
+      />
+
+      <CadenceWrappedModal
+        isOpen={wrappedOpen}
+        onClose={() => setWrappedOpen(false)}
+        stats={listeningStats}
+        tracks={tracks}
+        accentHex={resolvedActivePalette.accentHex}
+        onPlayTrack={(trackId, qIds) => void handlePlayTrack(trackId, qIds)}
       />
 
       <TagEditorModal

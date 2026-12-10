@@ -65,7 +65,7 @@ export function LibraryFilterBar({
   return (
     <section
       aria-label="Library Filters"
-      className="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.07] dark:border-white/[0.08] space-y-4"
+      className="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.07] dark:border-white/[0.08] space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -82,7 +82,7 @@ export function LibraryFilterBar({
           <button
             type="button"
             onClick={onClearFilters}
-            className="min-h-[32px] px-3 py-1 rounded-full bg-white dark:bg-[#22222B] border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[var(--accent-ink)] inline-flex items-center gap-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.06]"
+            className="min-h-[32px] px-3 py-1 rounded-full bg-white dark:bg-[#22222B] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[var(--accent-ink)] inline-flex items-center gap-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.06]"
           >
             <RotateCcw className="w-3 h-3" />
             <span>Clear All Filters ({activeCount})</span>
@@ -108,7 +108,7 @@ export function LibraryFilterBar({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => toggleFormat(fmt)}
-                    className={`px-2.5 py-1 rounded-lg font-mono text-[11px] border transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg font-mono text-[11px] border hairline-border transition-colors ${
                       selected
                         ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
                         : 'bg-white dark:bg-[#0D0D12] border-black/[0.08] dark:border-white/[0.1] text-[#5C5C66] dark:text-[#C4C4CC] hover:text-[#111114] dark:hover:text-white'
@@ -137,7 +137,7 @@ export function LibraryFilterBar({
                   onClick={() =>
                     onChangeFilters({ ...filters, durationPreset: opt.id })
                   }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border hairline-border transition-colors ${
                     selected
                       ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
                       : 'bg-white dark:bg-[#0D0D12] border-black/[0.08] dark:border-white/[0.1] text-[#5C5C66] dark:text-[#C4C4CC] hover:text-[#111114] dark:hover:text-white'
@@ -168,7 +168,7 @@ export function LibraryFilterBar({
                   .value as LibraryFilterState['dateAddedPreset'],
               })
             }
-            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
+            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
           >
             {dateAddedOptions.map((opt) => (
               <option key={opt.id} value={opt.id}>
@@ -195,7 +195,7 @@ export function LibraryFilterBar({
             onChange={(e) =>
               onChangeFilters({ ...filters, artist: e.target.value })
             }
-            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
+            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
           >
             <option value="">All Artists ({facets.artists.length})</option>
             {facets.artists.map((artist) => (
@@ -220,7 +220,7 @@ export function LibraryFilterBar({
             onChange={(e) =>
               onChangeFilters({ ...filters, album: e.target.value })
             }
-            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
+            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
           >
             <option value="">All Albums ({facets.albums.length})</option>
             {facets.albums.map((album) => (
@@ -245,7 +245,7 @@ export function LibraryFilterBar({
             onChange={(e) =>
               onChangeFilters({ ...filters, folderPath: e.target.value })
             }
-            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
+            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7]"
           >
             <option value="">All Folders ({facets.folders.length})</option>
             {facets.folders.map((folder) => (
@@ -272,7 +272,7 @@ export function LibraryFilterBar({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => toggleGenre(genre)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border hairline-border transition-colors ${
                     selected
                       ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
                       : 'bg-white dark:bg-[#0D0D12] border-black/[0.08] dark:border-white/[0.1] text-[#5C5C66] dark:text-[#C4C4CC] hover:text-[#111114] dark:hover:text-white'
@@ -308,7 +308,7 @@ export function LibraryFilterBar({
                       folderPath: selected ? '' : folder.path,
                     })
                   }
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border inline-flex items-center gap-1 transition-colors ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border hairline-border inline-flex items-center gap-1 transition-colors ${
                     selected
                       ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
                       : 'bg-white dark:bg-[#0D0D12] border-black/[0.08] dark:border-white/[0.1] text-[#111114] dark:text-[#F4F4F7]'

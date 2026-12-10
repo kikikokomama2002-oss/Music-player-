@@ -764,4 +764,3 @@ test('runForegroundRescan detects newly added audio files without duplicates and
   assert.equal(deniedRes.scanned, false);
   assert.equal(deniedRes.tracks, null);
 });
-

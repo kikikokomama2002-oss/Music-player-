@@ -270,7 +270,7 @@ export function TagEditorModal({
             ? 'none'
             : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease',
         }}
-        className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#16161B] border border-black/[0.08] dark:border-white/[0.1] p-6 pt-3 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y"
+        className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#16161B] border hairline-border border-black/[0.08] dark:border-white/[0.1] p-6 pt-3 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y"
       >
         <div
           data-drag-handle="true"
@@ -322,7 +322,7 @@ export function TagEditorModal({
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {/* Embedded Artwork Row */}
-          <div className="p-3.5 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.06] dark:border-white/[0.07] flex items-center gap-4">
+          <div className="p-3.5 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.06] dark:border-white/[0.07] flex items-center gap-4">
             <div className="w-16 h-16 rounded-xl overflow-hidden bg-zinc-200 dark:bg-[#191920] shrink-0">
               {artworkMode === 'remove' ? (
                 <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-[#8A8A94] text-center px-1">
@@ -347,7 +347,7 @@ export function TagEditorModal({
                 <button
                   type="button"
                   onClick={() => artInputRef.current?.click()}
-                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1E1E25] border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1E1E25] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
                 >
                   <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   <span>
@@ -361,7 +361,7 @@ export function TagEditorModal({
                     setArtworkBytes(undefined);
                     setArtworkPreviewUrl('');
                   }}
-                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 ${
+                  className={`px-2.5 py-1.5 rounded-lg border hairline-border text-xs font-medium inline-flex items-center gap-1.5 ${
                     artworkMode === 'remove'
                       ? 'bg-red-600 border-red-600 text-white'
                       : 'border-black/[0.08] dark:border-white/[0.1] text-[#5C5C66] dark:text-[#9A9AA6]'
@@ -401,7 +401,7 @@ export function TagEditorModal({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
-                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
               />
             </div>
           )}
@@ -434,7 +434,7 @@ export function TagEditorModal({
                 value={artist}
                 disabled={isBatch && !applyArtist}
                 onChange={(e) => setArtist(e.target.value)}
-                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
               />
             </div>
 
@@ -465,7 +465,7 @@ export function TagEditorModal({
                 value={album}
                 disabled={isBatch && !applyAlbum}
                 onChange={(e) => setAlbum(e.target.value)}
-                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
               />
             </div>
 
@@ -496,7 +496,7 @@ export function TagEditorModal({
                 value={albumArtist}
                 disabled={isBatch && !applyAlbumArtist}
                 onChange={(e) => setAlbumArtist(e.target.value)}
-                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
               />
             </div>
 
@@ -528,7 +528,7 @@ export function TagEditorModal({
                 disabled={isBatch && !applyGenre}
                 onChange={(e) => setGenre(e.target.value)}
                 placeholder="e.g. Ambient, Electronic"
-                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
               />
             </div>
 
@@ -563,7 +563,7 @@ export function TagEditorModal({
                 disabled={isBatch && !applyYear}
                 onChange={(e) => setYear(e.target.value)}
                 placeholder="2026"
-                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-sm font-mono text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm font-mono text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
               />
             </div>
 
@@ -584,7 +584,7 @@ export function TagEditorModal({
                     max={999}
                     value={trackNumber}
                     onChange={(e) => setTrackNumber(e.target.value)}
-                    className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-sm font-mono text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+                    className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm font-mono text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
                   />
                 </div>
               )}
@@ -619,7 +619,7 @@ export function TagEditorModal({
                   value={discNumber}
                   disabled={isBatch && !applyDisc}
                   onChange={(e) => setDiscNumber(e.target.value)}
-                  className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border border-black/[0.08] dark:border-white/[0.1] text-sm font-mono text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F4F4F8] dark:bg-[#0D0D12] border hairline-border border-black/[0.08] dark:border-white/[0.1] text-sm font-mono text-[#111114] dark:text-[#F4F4F7] disabled:opacity-45 focus:outline-none focus:border-[var(--accent)]"
                 />
               </div>
             </div>
@@ -628,7 +628,7 @@ export function TagEditorModal({
           {validationError && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-start gap-2"
+              className="p-3 rounded-xl bg-red-500/10 border hairline-border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-start gap-2"
             >
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{validationError}</span>
@@ -638,7 +638,7 @@ export function TagEditorModal({
           {saveResult && saveResult.failedCount > 0 && (
             <div
               role="alert"
-              className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 space-y-1.5"
+              className="p-3.5 rounded-xl bg-amber-500/10 border hairline-border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 space-y-1.5"
             >
               <div className="flex items-center gap-2 font-semibold">
                 {saveResult.succeededCount > 0 ? (
@@ -672,7 +672,7 @@ export function TagEditorModal({
               type="button"
               disabled={isSaving}
               onClick={onClose}
-              className="min-h-[38px] px-4 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] disabled:opacity-40"
+              className="min-h-[38px] px-4 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6] disabled:opacity-40"
             >
               Cancel
             </button>

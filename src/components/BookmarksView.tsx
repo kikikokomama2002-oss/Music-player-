@@ -16,6 +16,7 @@ import {
 } from '../utils/bookmarks';
 import { formatTimecode } from '../utils/musicLogic';
 import { CoverArt, PlayingEqBars } from './CoverArt';
+import { ScrollRise } from './ScrollRise';
 
 interface BookmarksViewProps {
   bookmarks: PlaybackBookmark[];
@@ -91,7 +92,7 @@ export function BookmarksView({
 
   return (
     <div className="px-4 sm:px-8 py-6 space-y-6 max-w-5xl mx-auto">
-      <header className="pb-4 border-b border-black/[0.06] dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <header className="pb-4 border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent-ink)]">
             Saved Timestamps
@@ -109,7 +110,7 @@ export function BookmarksView({
           <div
             role="tablist"
             aria-label="Sort bookmarks"
-            className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border border-black/[0.05] dark:border-white/[0.06]"
+            className="flex items-center gap-1 p-1 rounded-xl bg-[#ECECF0] dark:bg-[#09090B] border hairline-border border-black/[0.05] dark:border-white/[0.06]"
           >
             {SORT_OPTIONS.map((opt) => {
               const active = sortMode === opt.id;
@@ -135,32 +136,36 @@ export function BookmarksView({
         </header>
 
         {bookmarks.length === 0 ? (
-          <section className="p-10 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-ink)] flex items-center justify-center mx-auto">
-              <Bookmark className="w-6 h-6" />
+          <ScrollRise as="section">
+            <div className="p-10 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-ink)] flex items-center justify-center mx-auto">
+                <Bookmark className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5 max-w-md mx-auto">
+                <h2 className="text-lg font-semibold text-[#111114] dark:text-[#F4F4F7]">
+                  No Playback Bookmarks Yet
+                </h2>
+                <p className="text-xs sm:text-sm text-[#5C5C66] dark:text-[#9A9AA6] leading-relaxed">
+                  While playing any local track, open Now Playing and tap the
+                  Bookmark icon to save exact timestamps with custom notes.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onNavigateTracks}
+                className="min-h-[42px] px-5 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Open Tracks Library</span>
+              </button>
             </div>
-            <div className="space-y-1.5 max-w-md mx-auto">
-              <h2 className="text-lg font-semibold text-[#111114] dark:text-[#F4F4F7]">
-                No Playback Bookmarks Yet
-              </h2>
-              <p className="text-xs sm:text-sm text-[#5C5C66] dark:text-[#9A9AA6] leading-relaxed">
-                While playing any local track, open Now Playing and tap the
-                Bookmark icon to save exact timestamps with custom notes.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onNavigateTracks}
-              className="min-h-[42px] px-5 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors"
-            >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Open Tracks Library</span>
-          </button>
-        </section>
+          </ScrollRise>
       ) : visibleBookmarks.length === 0 ? (
-        <div className="p-8 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] text-center text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
-          No bookmarks match your search query.
-        </div>
+        <ScrollRise>
+          <div className="p-8 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] text-center text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
+            No bookmarks match your search query.
+          </div>
+        </ScrollRise>
       ) : (
         <div className="space-y-3">
           {visibleBookmarks.map(({ bookmark, track, missing }) => {
@@ -169,9 +174,10 @@ export function BookmarksView({
             const isCurrent = Boolean(track && track.id === currentTrackId);
 
             return (
-              <article
+              <ScrollRise
                 key={bookmark.id}
-                className="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.07] transition-colors"
+                as="article"
+                innerClassName="p-4 sm:p-5 rounded-2xl bg-[#F4F4F8] dark:bg-[#16161B] border hairline-border border-black/[0.06] dark:border-white/[0.07] transition-colors"
               >
                 {isEditing ? (
                   <div className="space-y-3">
@@ -195,7 +201,7 @@ export function BookmarksView({
                       placeholder="Bookmark title"
                       aria-label="Bookmark title"
                       maxLength={120}
-                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#0D0D11] border border-black/[0.1] dark:border-white/[0.12] text-sm text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#0D0D11] border hairline-border border-black/[0.1] dark:border-white/[0.12] text-sm text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
                     />
                     <input
                       type="text"
@@ -204,13 +210,13 @@ export function BookmarksView({
                       placeholder="Optional note or description"
                       aria-label="Bookmark description"
                       maxLength={300}
-                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#0D0D11] border border-black/[0.1] dark:border-white/[0.12] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#0D0D11] border hairline-border border-black/[0.1] dark:border-white/[0.12] text-xs text-[#111114] dark:text-[#F4F4F7] focus:outline-none focus:border-[var(--accent)]"
                     />
                     <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6]"
+                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#5C5C66] dark:text-[#9A9AA6]"
                       >
                         Cancel
                       </button>
@@ -287,7 +293,7 @@ export function BookmarksView({
                         type="button"
                         onClick={() => startEditing(bookmark)}
                         aria-label={`Edit bookmark ${bookmark.title}`}
-                        className="min-w-[40px] min-h-[40px] rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#1E1E24] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] flex items-center justify-center transition-colors"
+                        className="min-w-[40px] min-h-[40px] rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#1E1E24] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-[#111114] dark:hover:text-[#F4F4F7] flex items-center justify-center transition-colors"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
@@ -307,7 +313,7 @@ export function BookmarksView({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="min-h-[40px] px-2.5 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs"
+                            className="min-h-[40px] px-2.5 py-1.5 rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs"
                           >
                             Cancel
                           </button>
@@ -317,7 +323,7 @@ export function BookmarksView({
                           type="button"
                           onClick={() => setConfirmDeleteId(bookmark.id)}
                           aria-label={`Delete bookmark ${bookmark.title}`}
-                          className="min-w-[40px] min-h-[40px] rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#1E1E24] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-red-500 flex items-center justify-center transition-colors"
+                          className="min-w-[40px] min-h-[40px] rounded-xl border hairline-border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#1E1E24] text-[#5C5C66] dark:text-[#9A9AA6] hover:text-red-500 flex items-center justify-center transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -325,7 +331,7 @@ export function BookmarksView({
                     </div>
                   </div>
                 )}
-              </article>
+              </ScrollRise>
             );
           })}
         </div>

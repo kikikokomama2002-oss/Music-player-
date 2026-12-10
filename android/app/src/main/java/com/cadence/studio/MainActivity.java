@@ -6,6 +6,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.PowerManager;
+import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.FrameMetrics;
 import android.view.View;
@@ -19,9 +21,13 @@ import androidx.annotation.Nullable;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import java.util.Arrays;
 import java.util.Locale;
 
 public class MainActivity extends BridgeActivity {
+
+    private static final int METRICS_WINDOW_CAPACITY = 240;
+    private static final long ACTIVE_FPS_WINDOW_NS = 1_500_000_000L;
 
     private final Object metricsLock = new Object();
 
@@ -44,6 +50,14 @@ public class MainActivity extends BridgeActivity {
     private long framesOver16Ms = 0L;
     private long cumulativeTotalDurationNs = 0L;
     private long maxTotalDurationNs = 0L;
+
+    // Rolling ring buffer of recent FrameMetrics samples for real median/p95/stage stats
+    private final long[] windowTotalNs = new long[METRICS_WINDOW_CAPACITY];
+    private final long[] windowUiDrawNs = new long[METRICS_WINDOW_CAPACITY];
+    private final long[] windowRasterNs = new long[METRICS_WINDOW_CAPACITY];
+    private final long[] windowTimestampsNs = new long[METRICS_WINDOW_CAPACITY];
+    private int windowCursor = 0;
+    private int windowCount = 0;
 
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override
@@ -72,6 +86,19 @@ public class MainActivity extends BridgeActivity {
                 long totalNs = frameMetrics.getMetric(FrameMetrics.TOTAL_DURATION);
                 if (totalNs <= 0L) return;
 
+                long uiDrawNs =
+                    safeNonNeg(frameMetrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION)) +
+                    safeNonNeg(frameMetrics.getMetric(FrameMetrics.ANIMATION_DURATION)) +
+                    safeNonNeg(frameMetrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION)) +
+                    safeNonNeg(frameMetrics.getMetric(FrameMetrics.DRAW_DURATION));
+
+                long rasterNs =
+                    safeNonNeg(frameMetrics.getMetric(FrameMetrics.SYNC_DURATION)) +
+                    safeNonNeg(frameMetrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION)) +
+                    safeNonNeg(frameMetrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION));
+
+                long nowNs = System.nanoTime();
+
                 synchronized (metricsLock) {
                     totalMeasuredFrames++;
                     cumulativeTotalDurationNs += totalNs;
@@ -88,9 +115,22 @@ public class MainActivity extends BridgeActivity {
                     if (totalNs > 16_666_666L) {
                         framesOver16Ms++;
                     }
+
+                    windowTotalNs[windowCursor] = totalNs;
+                    windowUiDrawNs[windowCursor] = uiDrawNs;
+                    windowRasterNs[windowCursor] = rasterNs;
+                    windowTimestampsNs[windowCursor] = nowNs;
+                    windowCursor = (windowCursor + 1) % METRICS_WINDOW_CAPACITY;
+                    if (windowCount < METRICS_WINDOW_CAPACITY) {
+                        windowCount++;
+                    }
                 }
             }
         };
+
+    private static long safeNonNeg(long value) {
+        return value > 0L ? value : 0L;
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -166,9 +206,19 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private boolean isPowerSaveModeActive() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isPowerSaveMode();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /**
      * Selects the highest supported refresh rate mode matching the display's current
-     * physical resolution so panel sharpness is never reduced for extra Hz.
+     * physical resolution so panel sharpness is never reduced for extra Hz, while
+     * respecting OS Battery Saver when active.
      */
     private void applyOptimalRefreshRate(boolean enableHighRefresh) {
         Window window = getWindow();
@@ -181,7 +231,7 @@ public class MainActivity extends BridgeActivity {
         WindowManager.LayoutParams lp = window.getAttributes();
         if (lp == null) return;
 
-        if (!enableHighRefresh) {
+        if (!enableHighRefresh || isPowerSaveModeActive()) {
             boolean changed = false;
             if (lp.preferredDisplayModeId != 0) {
                 lp.preferredDisplayModeId = 0;
@@ -323,26 +373,121 @@ public class MainActivity extends BridgeActivity {
             result.put("supportedModes", modesArr);
         }
 
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float density = dm.density > 0f ? dm.density : 1f;
         result.put("preferredModeId", preferredHighRefreshModeId);
         result.put("preferredRefreshRateHz", round2(preferredHighRefreshRateHz));
-        result.put("devicePixelRatio", getResources().getDisplayMetrics().density);
+        result.put("devicePixelRatio", density);
+        result.put("logicalWidth", Math.round(dm.widthPixels / density));
+        result.put("logicalHeight", Math.round(dm.heightPixels / density));
+        result.put("viewportPhysicalWidth", dm.widthPixels);
+        result.put("viewportPhysicalHeight", dm.heightPixels);
+        result.put("powerSaveMode", isPowerSaveModeActive());
+        boolean wideGamut =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            getResources().getConfiguration().isScreenWideColorGamut();
+        result.put("wideColorGamut", wideGamut);
+
+        long nowNs = System.nanoTime();
+        long totalFramesSnapshot;
+        long over8Snapshot;
+        long over11Snapshot;
+        long over16Snapshot;
+        long cumTotalSnapshot;
+        long maxTotalSnapshot;
+        int n;
+        long[] copyTotal;
+        long[] copyUiDraw;
+        long[] copyRaster;
+        long[] copyTs;
 
         synchronized (metricsLock) {
-            JSObject fm = new JSObject();
-            fm.put("totalFrames", totalMeasuredFrames);
-            fm.put("framesOver8_33ms", framesOver8Ms);
-            fm.put("framesOver11_11ms", framesOver11Ms);
-            fm.put("framesOver16_67ms", framesOver16Ms);
-            double avgMs = totalMeasuredFrames > 0
-                ? (cumulativeTotalDurationNs / (double) totalMeasuredFrames) / 1_000_000.0
-                : 0.0;
-            double maxMs = maxTotalDurationNs / 1_000_000.0;
-            fm.put("avgFrameDurationMs", round2(avgMs));
-            fm.put("maxFrameDurationMs", round2(maxMs));
-            result.put("frameMetrics", fm);
+            totalFramesSnapshot = totalMeasuredFrames;
+            over8Snapshot = framesOver8Ms;
+            over11Snapshot = framesOver11Ms;
+            over16Snapshot = framesOver16Ms;
+            cumTotalSnapshot = cumulativeTotalDurationNs;
+            maxTotalSnapshot = maxTotalDurationNs;
+
+            n = windowCount;
+            copyTotal = new long[n];
+            copyUiDraw = new long[n];
+            copyRaster = new long[n];
+            copyTs = new long[n];
+            for (int i = 0; i < n; i++) {
+                copyTotal[i] = windowTotalNs[i];
+                copyUiDraw[i] = windowUiDrawNs[i];
+                copyRaster[i] = windowRasterNs[i];
+                copyTs[i] = windowTimestampsNs[i];
+            }
         }
 
+        JSObject fm = new JSObject();
+        fm.put("totalFrames", totalFramesSnapshot);
+        fm.put("framesOver8_33ms", over8Snapshot);
+        fm.put("framesOver11_11ms", over11Snapshot);
+        fm.put("framesOver16_67ms", over16Snapshot);
+        double avgMs = totalFramesSnapshot > 0
+            ? (cumTotalSnapshot / (double) totalFramesSnapshot) / 1_000_000.0
+            : 0.0;
+        double maxMs = maxTotalSnapshot / 1_000_000.0;
+        fm.put("avgFrameDurationMs", round2(avgMs));
+        fm.put("maxFrameDurationMs", round2(maxMs));
+
+        fm.put("windowSampleCount", n);
+        if (n > 0) {
+            Arrays.sort(copyTotal);
+            Arrays.sort(copyUiDraw);
+            Arrays.sort(copyRaster);
+            long medianTotalNs = percentileSorted(copyTotal, 0.50);
+            long p95TotalNs = percentileSorted(copyTotal, 0.95);
+            long medianUiDrawNs = percentileSorted(copyUiDraw, 0.50);
+            long medianRasterNs = percentileSorted(copyRaster, 0.50);
+
+            long dropThresholdNs = (long) Math.ceil(medianTotalNs * 1.5);
+            int droppedOver15x = 0;
+            if (medianTotalNs > 0L) {
+                for (long durNs : copyTotal) {
+                    if (durNs > dropThresholdNs) {
+                        droppedOver15x++;
+                    }
+                }
+            }
+
+            long minRecentTs = Long.MAX_VALUE;
+            long maxRecentTs = Long.MIN_VALUE;
+            int recentCount = 0;
+            for (long ts : copyTs) {
+                if (ts > 0L && (nowNs - ts) <= ACTIVE_FPS_WINDOW_NS) {
+                    recentCount++;
+                    if (ts < minRecentTs) minRecentTs = ts;
+                    if (ts > maxRecentTs) maxRecentTs = ts;
+                }
+            }
+            double measuredFps = 0.0;
+            if (recentCount >= 2 && maxRecentTs > minRecentTs) {
+                measuredFps =
+                    ((recentCount - 1) * 1_000_000_000.0) /
+                    (double) (maxRecentTs - minRecentTs);
+            }
+
+            fm.put("medianFrameDurationMs", round2(medianTotalNs / 1_000_000.0));
+            fm.put("p95FrameDurationMs", round2(p95TotalNs / 1_000_000.0));
+            fm.put("medianUiDrawMs", round2(medianUiDrawNs / 1_000_000.0));
+            fm.put("medianRasterMs", round2(medianRasterNs / 1_000_000.0));
+            fm.put("droppedOver1_5xMedian", droppedOver15x);
+            fm.put("measuredFps", round2(measuredFps));
+        }
+
+        result.put("frameMetrics", fm);
         return result;
+    }
+
+    private static long percentileSorted(long[] sortedAsc, double quantile) {
+        if (sortedAsc.length == 0) return 0L;
+        int idx = (int) Math.floor(quantile * (sortedAsc.length - 1));
+        int clamped = Math.max(0, Math.min(sortedAsc.length - 1, idx));
+        return sortedAsc[clamped];
     }
 
     private static double round2(double value) {

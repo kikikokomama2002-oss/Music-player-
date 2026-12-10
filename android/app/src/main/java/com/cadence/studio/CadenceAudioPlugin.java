@@ -28,8 +28,6 @@ import android.provider.Settings;
 import android.util.Base64;
 import android.util.Size;
 import androidx.activity.result.ActivityResult;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
@@ -121,15 +119,13 @@ public class CadenceAudioPlugin extends Plugin {
     @Nullable
     private JSONObject pendingScopedPatch;
     private boolean pendingScopedIsBatch = false;
-    @Nullable private PluginCall pendingScopedDeleteCall;
-    @Nullable private PluginCall pendingScopedWriteCall;
-    @Nullable private ActivityResultLauncher<IntentSenderRequest> scopedDeleteLauncher;
-    @Nullable private ActivityResultLauncher<IntentSenderRequest> scopedWriteLauncher;
 
     @Nullable
     private MediaController mediaController;
     @Nullable
     private ListenableFuture<MediaController> controllerFuture;
+    @Nullable
+    private Float pendingPlaybackSpeed = null;
 
     private final Runnable progressTicker = new Runnable() {
         @Override
@@ -185,22 +181,6 @@ public class CadenceAudioPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
-        scopedDeleteLauncher = getBridge().registerForActivityResult(
-            new ActivityResultContracts.StartIntentSenderForResult(),
-            result -> {
-                PluginCall savedCall = pendingScopedDeleteCall;
-                pendingScopedDeleteCall = null;
-                handleScopedDeleteResult(savedCall, result);
-            }
-        );
-        scopedWriteLauncher = getBridge().registerForActivityResult(
-            new ActivityResultContracts.StartIntentSenderForResult(),
-            result -> {
-                PluginCall savedCall = pendingScopedWriteCall;
-                pendingScopedWriteCall = null;
-                handleScopedWriteResult(savedCall, result);
-            }
-        );
         CadencePlaybackService.setServiceEventListener(new CadencePlaybackService.ServiceEventListener() {
             @Override
             public void onWidgetFavoriteToggled(String trackId, boolean isFavorite) {
@@ -1088,6 +1068,13 @@ public class CadenceAudioPlugin extends Plugin {
                     try {
                         mediaController = controllerFuture.get();
                         mediaController.addListener(playerListener);
+                        if (pendingPlaybackSpeed != null) {
+                            mediaController.setPlaybackSpeed(pendingPlaybackSpeed);
+                            CadencePlaybackService svc = CadencePlaybackService.getInstance();
+                            if (svc != null) {
+                                svc.setSavedPlaybackSpeed(pendingPlaybackSpeed);
+                            }
+                        }
                         emitPlaybackState();
                         if (onReady != null) onReady.run();
                     } catch (Throwable ignored) {
@@ -1283,7 +1270,16 @@ public class CadenceAudioPlugin extends Plugin {
     @PluginMethod
     public void setPlaybackSpeed(PluginCall call) {
         float speed = Math.max(0.5f, Math.min(2.0f, call.getFloat("speed", 1.0f)));
+        pendingPlaybackSpeed = speed;
+        CadencePlaybackService immediateSvc = CadencePlaybackService.getInstance();
+        if (immediateSvc != null) {
+            immediateSvc.setSavedPlaybackSpeed(speed);
+        }
         ensureMediaController(() -> {
+            CadencePlaybackService svc = CadencePlaybackService.getInstance();
+            if (svc != null) {
+                svc.setSavedPlaybackSpeed(speed);
+            }
             if (mediaController != null) {
                 mediaController.setPlaybackSpeed(speed);
                 emitPlaybackState();
@@ -1301,63 +1297,73 @@ public class CadenceAudioPlugin extends Plugin {
 
     @PluginMethod
     public void getAudioEffectsState(PluginCall call) {
-        CadencePlaybackService svc = CadencePlaybackService.getInstance();
-        if (svc == null) {
-            JSObject fallback = new JSObject();
-            fallback.put("enabled", true);
-            fallback.put("equalizerSupported", false);
-            fallback.put("bassBoostSupported", false);
-            fallback.put("virtualizerSupported", false);
-            fallback.put("minLevelMb", -1200);
-            fallback.put("maxLevelMb", 1200);
-            fallback.put("bands", new JSArray());
-            fallback.put("bassBoostStrength", 0);
-            fallback.put("virtualizerStrength", 0);
-            call.resolve(fallback);
-            return;
-        }
-        call.resolve(svc.getAudioEffectsSnapshot());
+        ensureMediaController(() -> {
+            CadencePlaybackService svc = CadencePlaybackService.getInstance();
+            if (svc == null) {
+                JSObject fallback = new JSObject();
+                fallback.put("enabled", true);
+                fallback.put("equalizerSupported", false);
+                fallback.put("bassBoostSupported", false);
+                fallback.put("virtualizerSupported", false);
+                fallback.put("minLevelMb", -1200);
+                fallback.put("maxLevelMb", 1200);
+                fallback.put("bands", new JSArray());
+                fallback.put("bassBoostStrength", 0);
+                fallback.put("virtualizerStrength", 0);
+                call.resolve(fallback);
+                return;
+            }
+            call.resolve(svc.getAudioEffectsSnapshot());
+        });
     }
 
     @PluginMethod
     public void setEqEnabled(PluginCall call) {
         boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
-        CadencePlaybackService svc = CadencePlaybackService.getInstance();
-        if (svc != null) {
-            svc.setEqEnabled(enabled);
-        }
-        call.resolve();
+        ensureMediaController(() -> {
+            CadencePlaybackService svc = CadencePlaybackService.getInstance();
+            if (svc != null) {
+                svc.setEqEnabled(enabled);
+            }
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void setEqBandLevel(PluginCall call) {
         int bandIndex = call.getInt("bandIndex", 0);
         int levelMb = call.getInt("levelMb", 0);
-        CadencePlaybackService svc = CadencePlaybackService.getInstance();
-        if (svc != null) {
-            svc.setEqBandLevel(bandIndex, (short) levelMb);
-        }
-        call.resolve();
+        ensureMediaController(() -> {
+            CadencePlaybackService svc = CadencePlaybackService.getInstance();
+            if (svc != null) {
+                svc.setEqBandLevel(bandIndex, (short) levelMb);
+            }
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void setBassBoost(PluginCall call) {
         int strength = call.getInt("strength", 0);
-        CadencePlaybackService svc = CadencePlaybackService.getInstance();
-        if (svc != null) {
-            svc.setBassBoostStrength((short) strength);
-        }
-        call.resolve();
+        ensureMediaController(() -> {
+            CadencePlaybackService svc = CadencePlaybackService.getInstance();
+            if (svc != null) {
+                svc.setBassBoostStrength((short) strength);
+            }
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void setVirtualizer(PluginCall call) {
         int strength = call.getInt("strength", 0);
-        CadencePlaybackService svc = CadencePlaybackService.getInstance();
-        if (svc != null) {
-            svc.setVirtualizerStrength((short) strength);
-        }
-        call.resolve();
+        ensureMediaController(() -> {
+            CadencePlaybackService svc = CadencePlaybackService.getInstance();
+            if (svc != null) {
+                svc.setVirtualizerStrength((short) strength);
+            }
+            call.resolve();
+        });
     }
 
     @PluginMethod
@@ -1373,6 +1379,7 @@ public class CadenceAudioPlugin extends Plugin {
         }
         JSObject res = new JSObject();
         res.put("endAtMs", svc != null ? svc.getSleepTimerEndAtMs() : 0L);
+        emitPlaybackState();
         call.resolve(res);
     }
 
@@ -1550,6 +1557,23 @@ public class CadenceAudioPlugin extends Plugin {
             }
         }
         CadenceWidgetState.saveFavoriteIds(getContext(), ids);
+        CadenceWidgetState.updateWidgetsIfNeeded(getContext(), true);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void syncWidgetTheme(PluginCall call) {
+        String themePreference = call.getString("themePreference", "system");
+        String accentHex = call.getString("accentHex", "");
+        String accentInkHex = call.getString("accentInkHex", "");
+        String accentContrastHex = call.getString("accentContrastHex", "");
+        CadenceWidgetState.saveWidgetAppearance(
+            getContext(),
+            themePreference,
+            accentHex,
+            accentInkHex,
+            accentContrastHex
+        );
         CadenceWidgetState.updateWidgetsIfNeeded(getContext(), true);
         call.resolve();
     }
@@ -1769,6 +1793,10 @@ public class CadenceAudioPlugin extends Plugin {
 
     private JSObject buildPlaybackStateObject() {
         JSObject obj = new JSObject();
+        CadencePlaybackService svc = CadencePlaybackService.getInstance();
+        float fallbackSpeed = pendingPlaybackSpeed != null
+            ? pendingPlaybackSpeed
+            : (svc != null ? svc.getSavedPlaybackSpeed() : 1.0f);
         if (mediaController == null) {
             obj.put("isPlaying", false);
             obj.put("isBuffering", false);
@@ -1777,8 +1805,9 @@ public class CadenceAudioPlugin extends Plugin {
             obj.put("durationMs", 0);
             obj.put("shuffle", false);
             obj.put("repeatMode", "off");
-            obj.put("playbackSpeed", 1.0);
+            obj.put("playbackSpeed", fallbackSpeed);
             obj.put("currentIndex", 0);
+            obj.put("sleepTimerEndAtMs", svc != null ? svc.getSleepTimerEndAtMs() : 0L);
             return obj;
         }
 
@@ -1788,8 +1817,6 @@ public class CadenceAudioPlugin extends Plugin {
         String repeatStr = rMode == Player.REPEAT_MODE_ONE
             ? "one"
             : rMode == Player.REPEAT_MODE_ALL ? "all" : "off";
-
-        CadencePlaybackService svc = CadencePlaybackService.getInstance();
 
         obj.put("isPlaying", mediaController.isPlaying());
         obj.put("isBuffering", mediaController.getPlaybackState() == Player.STATE_BUFFERING);
@@ -2064,13 +2091,9 @@ public class CadenceAudioPlugin extends Plugin {
                     PendingIntent pi = MediaStore.createDeleteRequest(getContext().getContentResolver(), uris);
                     pendingScopedTracks = tracksArray;
                     IntentSenderRequest req = new IntentSenderRequest.Builder(pi.getIntentSender()).build();
-                    if (scopedDeleteLauncher == null) throw new IllegalStateException("Delete permission launcher is unavailable.");
-                    pendingScopedDeleteCall = call;
-                    scopedDeleteLauncher.launch(req);
+                    startIntentSenderForResult(call, req, "handleScopedDeleteResult");
                     return;
                 } catch (Exception ex) {
-                    pendingScopedDeleteCall = null;
-                    pendingScopedTracks = null;
                     // Fall through to direct deletion attempt if createDeleteRequest fails
                 }
             }
@@ -2079,6 +2102,7 @@ public class CadenceAudioPlugin extends Plugin {
         executeDirectDelete(call, tracksArray);
     }
 
+    @ActivityCallback
     private void handleScopedDeleteResult(PluginCall call, ActivityResult result) {
         JSArray tracksArray = pendingScopedTracks;
         pendingScopedTracks = null;
@@ -2173,21 +2197,16 @@ public class CadenceAudioPlugin extends Plugin {
                     pendingScopedPatch = patchObj;
                     pendingScopedIsBatch = isBatch;
                     IntentSenderRequest req = new IntentSenderRequest.Builder(pi.getIntentSender()).build();
-                    if (scopedWriteLauncher == null) throw new IllegalStateException("Write permission launcher is unavailable.");
-                    pendingScopedWriteCall = call;
-                    scopedWriteLauncher.launch(req);
+                    startIntentSenderForResult(call, req, "handleScopedWriteResult");
                     return;
-                } catch (Exception ignored) {
-                    pendingScopedWriteCall = null;
-                    pendingScopedTracks = null;
-                    pendingScopedPatch = null;
-                }
+                } catch (Exception ignored) {}
             }
         }
 
         executeNativeTagWrite(call, tracksArray, patchObj, isBatch);
     }
 
+    @ActivityCallback
     private void handleScopedWriteResult(PluginCall call, ActivityResult result) {
         JSArray tracksArray = pendingScopedTracks;
         JSONObject patchObj = pendingScopedPatch;
@@ -2399,19 +2418,6 @@ public class CadenceAudioPlugin extends Plugin {
             }
         }
         return uris;
-    }
-
-    private static byte[] readFileFully(File f) throws Exception {
-        byte[] out = new byte[(int) f.length()];
-        try (FileInputStream fis = new FileInputStream(f)) {
-            int off = 0;
-            while (off < out.length) {
-                int r = fis.read(out, off, out.length - off);
-                if (r <= 0) break;
-                off += r;
-            }
-        }
-        return out;
     }
 
     private boolean verifyWrittenAudioHeader(String uriStr, String filePath, boolean expectMp3) {

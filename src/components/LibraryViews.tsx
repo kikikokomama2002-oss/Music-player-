@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ChevronRight,
@@ -22,6 +22,7 @@ import type {
 import { formatAlbumDuration, formatTimecode } from '../utils/musicLogic';
 import { AmbientArtworkBackdrop, CoverArt, PlayingEqBars } from './CoverArt';
 import { LibraryTabs } from './LibraryTabs';
+import { ScrollRise } from './ScrollRise';
 
 interface LibraryNavProps {
   activeView?: ViewTab;
@@ -69,14 +70,19 @@ export function AlbumsGridView({
       </div>
 
       {albums.length === 0 ? (
-        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] text-center text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
+        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.05] dark:border-white/[0.06] text-center text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
           No albums found in your library.
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
           {albums.map((album) => (
-            <article key={album.id} className="group flex flex-col cv-auto">
-              <div className="relative aspect-square rounded-2xl overflow-hidden shadow-[0_10px_28px_rgba(0,0,0,0.08)] dark:shadow-[0_14px_30px_rgba(0,0,0,0.4)] mb-3 bg-zinc-200 dark:bg-[#191920]">
+            <ScrollRise
+              key={album.id}
+              as="article"
+              className="cv-auto"
+              innerClassName="group flex flex-col h-full"
+            >
+              <div className="relative aspect-square rounded-2xl overflow-hidden border hairline-border border-black/[0.05] dark:border-white/[0.07] shadow-[0_10px_28px_rgba(0,0,0,0.08)] dark:shadow-[0_14px_30px_rgba(0,0,0,0.4)] mb-3 bg-zinc-200 dark:bg-[#191920]">
                 <button
                   type="button"
                   onClick={() => onOpenAlbum(album.id)}
@@ -87,6 +93,7 @@ export function AlbumsGridView({
                     src={album.artworkUrl}
                     thumbnailSrc={album.thumbnailUrl}
                     alt={`${album.title} cover`}
+                    size="md"
                     className="w-full h-full transition-transform duration-300 group-hover:scale-[1.04]"
                   />
                 </button>
@@ -94,7 +101,7 @@ export function AlbumsGridView({
                   type="button"
                   onClick={() => onPlayAlbum(album.id)}
                   aria-label={`Play ${album.title}`}
-                  className="absolute bottom-3 right-3 w-11 h-11 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] flex items-center justify-center shadow-[0_8px_22px_rgba(var(--accent-rgb),0.4)] translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 transition-all duration-200"
+                  className="absolute bottom-3 right-3 w-11 h-11 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] flex items-center justify-center shadow-[0_8px_22px_rgba(var(--accent-rgb),0.4)] translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 transition-[transform,opacity,background-color] duration-200"
                 >
                   <Play className="w-4 h-4 fill-current ml-0.5" />
                 </button>
@@ -115,7 +122,7 @@ export function AlbumsGridView({
                 {album.trackIds.length}{' '}
                 {album.trackIds.length === 1 ? 'track' : 'tracks'}
               </p>
-            </article>
+            </ScrollRise>
           ))}
         </div>
       )}
@@ -155,24 +162,30 @@ export function ArtistsGridView({
       </div>
 
       {artists.length === 0 ? (
-        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] text-center text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
+        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.05] dark:border-white/[0.06] text-center text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
           No artists found in your library.
         </div>
       ) : (
         /* Circular Artist Portrait Gallery (Apple Music / Spotify Artist Style) */
         <ul className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
           {artists.map((artist) => (
-            <li key={artist.name} className="cv-auto">
+            <ScrollRise
+              key={artist.name}
+              as="li"
+              className="cv-auto"
+              innerClassName="h-full"
+            >
               <button
                 type="button"
                 onClick={() => onOpenArtist(artist.name)}
-                className="group w-full flex flex-col items-center text-center p-3 rounded-3xl hover:bg-black/[0.035] dark:hover:bg-white/[0.04] transition-colors"
+                className="group w-full h-full flex flex-col items-center text-center p-3 rounded-3xl hover:bg-black/[0.035] dark:hover:bg-white/[0.04] transition-colors"
               >
-                <div className="aspect-square w-full max-w-[176px] rounded-full overflow-hidden shadow-[0_12px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)] ring-1 ring-black/[0.06] dark:ring-white/[0.1] mb-3.5">
+                <div className="aspect-square w-full max-w-[176px] rounded-full overflow-hidden border hairline-border border-black/[0.06] dark:border-white/[0.1] shadow-[0_12px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)] mb-3.5">
                   <CoverArt
                     src={artist.artworkUrl}
                     thumbnailSrc={artist.thumbnailUrl}
                     alt={`${artist.name}`}
+                    size="md"
                     className="w-full h-full transition-transform duration-300 group-hover:scale-[1.05]"
                   />
                 </div>
@@ -186,7 +199,7 @@ export function ArtistsGridView({
                   {artist.trackIds.length === 1 ? 'track' : 'tracks'}
                 </p>
               </button>
-            </li>
+            </ScrollRise>
           ))}
         </ul>
       )}
@@ -253,15 +266,29 @@ export function FoldersView({
     }
   };
 
-  const pinnedSet = new Set(pinnedFolders);
-  const pinnedFolderGroups = folders.filter((f) => pinnedSet.has(f.path));
+  const pinnedSet = useMemo(() => new Set(pinnedFolders), [pinnedFolders]);
+  const pinnedFolderGroups = useMemo(
+    () => folders.filter((f) => pinnedSet.has(f.path)),
+    [folders, pinnedSet]
+  );
 
-  const activeFolder = folders.find((f) => f.path === selectedFolderPath) ?? null;
-  const folderTracks = activeFolder
-    ? activeFolder.trackIds
-        .map((id) => tracks.find((t) => t.id === id))
-        .filter((t): t is Track => Boolean(t))
-    : [];
+  const trackMap = useMemo(
+    () => new Map(tracks.map((t) => [t.id, t])),
+    [tracks]
+  );
+  const activeFolder = useMemo(
+    () => folders.find((f) => f.path === selectedFolderPath) ?? null,
+    [folders, selectedFolderPath]
+  );
+  const folderTracks = useMemo(
+    () =>
+      activeFolder
+        ? activeFolder.trackIds
+            .map((id) => trackMap.get(id))
+            .filter((t): t is Track => Boolean(t))
+        : [],
+    [activeFolder, trackMap]
+  );
 
   if (activeFolder) {
     const queueIds = folderTracks.map((t) => t.id);
@@ -277,7 +304,7 @@ export function FoldersView({
           <span>All Folders</span>
         </button>
 
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-black/[0.06] dark:border-white/[0.06]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06]">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--accent-ink)]">
               Local Directory
@@ -301,7 +328,7 @@ export function FoldersView({
                     : `Pin '${activeFolder.name}'`
                 }
                 onClick={() => onTogglePinFolder(activeFolder.path)}
-                className={`min-h-[42px] px-4 py-2 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                className={`min-h-[42px] px-4 py-2 rounded-full border hairline-border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                   isPinned
                     ? 'bg-[rgba(var(--accent-rgb),0.1)] border-[var(--accent)] text-[var(--accent-ink)]'
                     : 'border-black/[0.08] dark:border-white/[0.1] text-[#111114] dark:text-[#F4F4F7]'
@@ -317,7 +344,7 @@ export function FoldersView({
               <button
                 type="button"
                 onClick={() => onFilterByFolder(activeFolder.path)}
-                className="min-h-[42px] px-4 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
+                className="min-h-[42px] px-4 py-2 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-1.5"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                 <span>Filter in Tracks</span>
@@ -336,7 +363,7 @@ export function FoldersView({
           </div>
         </div>
 
-        <ul className="divide-y divide-black/[0.045] dark:divide-white/[0.045]">
+        <ul className="divide-y hairline-divide-y divide-black/[0.045] dark:divide-white/[0.045]">
           {folderTracks.map((track, idx) => {
             const isCurrent = track.id === currentTrackId;
             return (
@@ -416,53 +443,55 @@ export function FoldersView({
       </div>
 
       {pinnedFolderGroups.length > 0 && (
-        <section aria-labelledby="pinned-folders-heading" className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Star className="w-4 h-4 text-[var(--accent-ink)] fill-[var(--accent-ink)]" />
-            <h2
-              id="pinned-folders-heading"
-              className="text-xs font-semibold uppercase tracking-[0.08em] text-[#111114] dark:text-[#F4F4F7]"
-            >
-              Pinned Folders
-            </h2>
-          </div>
-          <div className="flex flex-wrap gap-2.5">
-            {pinnedFolderGroups.map((pf) => (
-              <div
-                key={`pinned-${pf.path}`}
-                className="flex items-center rounded-2xl bg-[rgba(var(--accent-rgb),0.08)] dark:bg-[rgba(var(--accent-rgb),0.14)] border border-[rgba(var(--accent-rgb),0.35)] overflow-hidden"
+        <ScrollRise>
+          <section aria-labelledby="pinned-folders-heading" className="space-y-3">
+            <div className="flex items-center gap-2">
+              <Star className="w-4 h-4 text-[var(--accent-ink)] fill-[var(--accent-ink)]" />
+              <h2
+                id="pinned-folders-heading"
+                className="text-xs font-semibold uppercase tracking-[0.08em] text-[#111114] dark:text-[#F4F4F7]"
               >
-                <button
-                  type="button"
-                  onClick={() => openFolder(pf.path)}
-                  className="px-3.5 py-2 text-left inline-flex items-center gap-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                Pinned Folders
+              </h2>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              {pinnedFolderGroups.map((pf) => (
+                <div
+                  key={`pinned-${pf.path}`}
+                  className="flex items-center rounded-2xl bg-[rgba(var(--accent-rgb),0.08)] dark:bg-[rgba(var(--accent-rgb),0.14)] border hairline-border border-[rgba(var(--accent-rgb),0.35)] overflow-hidden"
                 >
-                  <FolderOpen className="w-4 h-4 text-[var(--accent-ink)]" />
-                  <span className="text-xs font-semibold text-[#111114] dark:text-[#F4F4F7]">
-                    {pf.name}
-                  </span>
-                  <span className="font-mono text-[11px] text-[#5C5C66] dark:text-[#9A9AA6]">
-                    ({pf.trackIds.length})
-                  </span>
-                </button>
-                {onTogglePinFolder && (
                   <button
                     type="button"
-                    onClick={() => onTogglePinFolder(pf.path)}
-                    aria-label={`Unpin '${pf.name}' from quick access`}
-                    className="px-2.5 py-2 text-[var(--accent-ink)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    onClick={() => openFolder(pf.path)}
+                    className="px-3.5 py-2 text-left inline-flex items-center gap-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
                   >
-                    <Star className="w-3.5 h-3.5 fill-[var(--accent-ink)]" />
+                    <FolderOpen className="w-4 h-4 text-[var(--accent-ink)]" />
+                    <span className="text-xs font-semibold text-[#111114] dark:text-[#F4F4F7]">
+                      {pf.name}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#5C5C66] dark:text-[#9A9AA6]">
+                      ({pf.trackIds.length})
+                    </span>
                   </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
+                  {onTogglePinFolder && (
+                    <button
+                      type="button"
+                      onClick={() => onTogglePinFolder(pf.path)}
+                      aria-label={`Unpin '${pf.name}' from quick access`}
+                      className="px-2.5 py-2 text-[var(--accent-ink)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    >
+                      <Star className="w-3.5 h-3.5 fill-[var(--accent-ink)]" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        </ScrollRise>
       )}
 
       {folders.length === 0 ? (
-        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border border-black/[0.05] dark:border-white/[0.06] text-center text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
+        <div className="py-16 px-6 rounded-3xl bg-[#F4F4F8] dark:bg-[#16161C] border hairline-border border-black/[0.05] dark:border-white/[0.06] text-center text-sm text-[#5C5C66] dark:text-[#9A9AA6]">
           No audio folders found.
         </div>
       ) : (
@@ -470,9 +499,10 @@ export function FoldersView({
           {folders.map((folder) => {
             const isPinned = pinnedSet.has(folder.path);
             return (
-              <li
+              <ScrollRise
                 key={folder.path}
-                className="p-2 rounded-2xl bg-[#F4F4F8] dark:bg-[#17171D] border border-black/[0.05] dark:border-white/[0.06] hover:bg-[#EAEAF0] dark:hover:bg-[#1F1F27] flex items-center justify-between gap-2 transition-colors"
+                as="li"
+                innerClassName="h-full p-2 rounded-2xl bg-[#F4F4F8] dark:bg-[#17171D] border hairline-border border-black/[0.05] dark:border-white/[0.06] hover:bg-[#EAEAF0] dark:hover:bg-[#1F1F27] flex items-center justify-between gap-2 transition-colors"
               >
                 <button
                   type="button"
@@ -480,7 +510,7 @@ export function FoldersView({
                   className="flex-1 min-w-0 p-2 flex items-center justify-between gap-4 text-left"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-11 h-11 rounded-xl bg-white dark:bg-[#23232C] border border-black/[0.05] dark:border-white/[0.06] flex items-center justify-center text-[var(--accent-ink)] shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-white dark:bg-[#23232C] border hairline-border border-black/[0.05] dark:border-white/[0.06] flex items-center justify-center text-[var(--accent-ink)] shrink-0">
                       <FolderOpen className="w-5 h-5" strokeWidth={1.75} />
                     </div>
                     <div className="min-w-0">
@@ -521,7 +551,7 @@ export function FoldersView({
                     />
                   </button>
                 )}
-              </li>
+              </ScrollRise>
             );
           })}
         </ul>
@@ -559,8 +589,20 @@ export function AlbumDetailView({
   onOpenArtist,
   onSelectCustomAlbumCover,
 }: AlbumDetailViewProps) {
-  const orderedTracks = [...tracks].sort((a, b) => a.trackNumber - b.trackNumber);
-  const queueIds = orderedTracks.map((t) => t.id);
+  const orderedTracks = useMemo(
+    () =>
+      [...tracks].sort(
+        (a, b) =>
+          (a.discNumber ?? 1) - (b.discNumber ?? 1) ||
+          a.trackNumber - b.trackNumber ||
+          a.title.localeCompare(b.title)
+      ),
+    [tracks]
+  );
+  const queueIds = useMemo(
+    () => orderedTracks.map((t) => t.id),
+    [orderedTracks]
+  );
   const isAlbumPlaying =
     isPlaying && orderedTracks.some((t) => t.id === currentTrackId);
 
@@ -576,173 +618,174 @@ export function AlbumDetailView({
       </button>
 
       {/* Immersive Ambient Album Hero */}
-      <section className="relative overflow-hidden rounded-3xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#14141A] p-6 sm:p-8">
-        <AmbientArtworkBackdrop src={album.artworkUrl} intensity="immersive" />
+      <ScrollRise>
+        <section className="relative overflow-hidden rounded-3xl border hairline-border border-black/[0.07] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#14141A] p-6 sm:p-8">
+          <AmbientArtworkBackdrop src={album.artworkUrl} intensity="immersive" />
 
-        <div className="relative z-10 grid grid-cols-1 md:grid-cols-[210px_1fr] gap-6 sm:gap-8 items-end">
-          <div className="aspect-square w-full max-w-[210px] rounded-2xl overflow-hidden shadow-[0_24px_48px_-14px_rgba(0,0,0,0.45)] ring-1 ring-black/10 dark:ring-white/15">
-            <CoverArt
-              src={album.artworkUrl}
-              alt={`${album.title} cover`}
-              size="lg"
-              priority="high"
-              className="w-full h-full"
-            />
-          </div>
-
-          <div className="flex flex-col justify-between space-y-4">
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent-ink)]">
-                Album
-              </p>
-              <h1 className="text-3xl sm:text-5xl font-bold tracking-[-0.03em] text-[#111114] dark:text-[#F4F4F7] text-balance leading-tight">
-                {album.title}
-              </h1>
-              <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
-                <button
-                  type="button"
-                  onClick={() => onOpenArtist(album.artist)}
-                  className="font-semibold text-[#111114] dark:text-[#F4F4F7] hover:underline"
-                >
-                  {album.artist}
-                </button>
-                <span className="text-[#8A8A94]" aria-hidden="true">
-                  ·
-                </span>
-                <span className="font-mono text-xs tabular-nums text-[#5C5C66] dark:text-[#9A9AA6]">
-                  {orderedTracks.length}{' '}
-                  {orderedTracks.length === 1 ? 'track' : 'tracks'} ·{' '}
-                  {formatAlbumDuration(orderedTracks)}
-                </span>
-              </div>
+          <div className="relative z-10 grid grid-cols-1 md:grid-cols-[210px_1fr] gap-6 sm:gap-8 items-end">
+            <div className="aspect-square w-full max-w-[210px] rounded-2xl overflow-hidden shadow-[0_24px_48px_-14px_rgba(0,0,0,0.45)] ring-1 ring-black/10 dark:ring-white/15">
+              <CoverArt
+                src={album.artworkUrl}
+                alt={`${album.title} cover`}
+                size="lg"
+                priority="high"
+                className="w-full h-full"
+              />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-2">
-              {orderedTracks.length > 0 && (
-                <>
+            <div className="flex flex-col justify-between space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent-ink)]">
+                  Album
+                </p>
+                <h1 className="text-3xl sm:text-5xl font-bold tracking-[-0.03em] text-[#111114] dark:text-[#F4F4F7] text-balance leading-tight">
+                  {album.title}
+                </h1>
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
                   <button
                     type="button"
-                    onClick={() =>
-                      isAlbumPlaying
-                        ? onTogglePlayPause()
-                        : onPlayTracks(orderedTracks[0].id, queueIds, false)
-                    }
-                    className="min-h-[44px] px-6 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-sm font-semibold inline-flex items-center gap-2 shadow-[0_8px_22px_rgba(var(--accent-rgb),0.35)]"
+                    onClick={() => onOpenArtist(album.artist)}
+                    className="font-semibold text-[#111114] dark:text-[#F4F4F7] hover:underline"
                   >
-                    {isAlbumPlaying ? (
-                      <>
-                        <Pause className="w-4 h-4 fill-current" />
-                        <span>Pause</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-4 h-4 fill-current" />
-                        <span>Play Album</span>
-                      </>
-                    )}
+                    {album.artist}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onPlayTracks(orderedTracks[0].id, queueIds, true)
-                    }
-                    className="min-h-[44px] px-5 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-sm font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-2"
-                  >
-                    <Shuffle className="w-4 h-4 text-[var(--accent-ink)]" />
-                    <span>Shuffle</span>
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => onSelectCustomAlbumCover(album)}
-                className="min-h-[44px] px-4 py-2 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-2"
-              >
-                <ImagePlus className="w-4 h-4 text-[var(--accent-ink)]" />
-                <span>Set Custom Cover</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Borderless Tracklist */}
-      <ul className="divide-y divide-black/[0.045] dark:divide-white/[0.045]">
-        {orderedTracks.map((track) => {
-          const isCurrent = track.id === currentTrackId;
-          const isFav = favoriteIds.includes(track.id);
-          return (
-            <li
-              key={track.id}
-              className={`flex items-center justify-between gap-4 px-3 py-2.5 rounded-xl transition-colors ${
-                isCurrent
-                  ? 'bg-[rgba(var(--accent-rgb),0.08)]'
-                  : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() =>
-                  isCurrent
-                    ? onTogglePlayPause()
-                    : onPlayTracks(track.id, queueIds, false)
-                }
-                className="flex items-center gap-4 min-w-0 flex-1 text-left"
-              >
-                <span className="w-7 text-center font-mono text-xs tabular-nums text-[#8A8A94] dark:text-[#6C6C78]">
-                  {isCurrent && isPlaying ? (
-                    <PlayingEqBars className="mx-auto" />
-                  ) : (
-                    String(track.trackNumber).padStart(2, '0')
-                  )}
-                </span>
-                <div className="min-w-0">
-                  <p
-                    className={`text-sm font-semibold truncate ${
-                      isCurrent
-                        ? 'text-[var(--accent-ink)]'
-                        : 'text-[#111114] dark:text-[#F4F4F7]'
-                    }`}
-                  >
-                    {track.title}
-                  </p>
-                  <p className="text-xs font-mono text-[#8A8A94] dark:text-[#6C6C78]">
-                    {track.formatLabel}
-                  </p>
+                  <span className="text-[#8A8A94]" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-mono text-xs tabular-nums text-[#5C5C66] dark:text-[#9A9AA6]">
+                    {orderedTracks.length}{' '}
+                    {orderedTracks.length === 1 ? 'track' : 'tracks'} ·{' '}
+                    {formatAlbumDuration(orderedTracks)}
+                  </span>
                 </div>
-              </button>
+              </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                <span className="font-mono text-xs tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mr-2">
-                  {formatTimecode(track.durationSec)}
-                </span>
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                {orderedTracks.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isAlbumPlaying
+                          ? onTogglePlayPause()
+                          : onPlayTracks(orderedTracks[0].id, queueIds, false)
+                      }
+                      className="min-h-[44px] px-6 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-sm font-semibold inline-flex items-center gap-2 shadow-[0_8px_22px_rgba(var(--accent-rgb),0.35)]"
+                    >
+                      {isAlbumPlaying ? (
+                        <>
+                          <Pause className="w-4 h-4 fill-current" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-4 h-4 fill-current" />
+                          <span>Play Album</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onPlayTracks(orderedTracks[0].id, queueIds, true)
+                      }
+                      className="min-h-[44px] px-5 py-2 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-sm font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-2"
+                    >
+                      <Shuffle className="w-4 h-4 text-[var(--accent-ink)]" />
+                      <span>Shuffle</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={() => onToggleFavorite(track.id)}
-                  aria-label={
-                    isFav
-                      ? `Remove '${track.title}' from favorites`
-                      : `Add '${track.title}' to favorites`
-                  }
-                  className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5C5C66] dark:text-[#9A9AA6]"
+                  onClick={() => onSelectCustomAlbumCover(album)}
+                  className="min-h-[44px] px-4 py-2 rounded-full border hairline-border border-black/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.08] backdrop-blur-md text-xs font-medium text-[#111114] dark:text-[#F4F4F7] inline-flex items-center gap-2"
                 >
-                  <Heart
-                    className={`w-4 h-4 ${
-                      isFav ? 'fill-[var(--accent-ink)] text-[var(--accent-ink)]' : ''
-                    }`}
-                  />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAddToQueue(track.id)}
-                  aria-label={`Add '${track.title}' to queue`}
-                  className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5C5C66] dark:text-[#9A9AA6]"
-                >
-                  <ListPlus className="w-4 h-4" />
+                  <ImagePlus className="w-4 h-4 text-[var(--accent-ink)]" />
+                  <span>Set Custom Cover</span>
                 </button>
               </div>
-            </li>
-          );
+            </div>
+          </div>
+        </section>
+      </ScrollRise>
+
+      <ul className="divide-y hairline-divide-y divide-black/[0.045] dark:divide-white/[0.045]">
+        {orderedTracks.map((track) => {
+                const isCurrent = track.id === currentTrackId;
+                const isFav = favoriteIds.includes(track.id);
+                return (
+                  <li
+                    key={track.id}
+                    className={`flex items-center justify-between gap-4 px-3 py-2.5 rounded-xl transition-colors ${
+                      isCurrent
+                        ? 'bg-[rgba(var(--accent-rgb),0.08)]'
+                        : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isCurrent
+                          ? onTogglePlayPause()
+                          : onPlayTracks(track.id, queueIds, false)
+                      }
+                      className="flex items-center gap-4 min-w-0 flex-1 text-left"
+                    >
+                      <span className="w-7 text-center font-mono text-xs tabular-nums text-[#8A8A94] dark:text-[#6C6C78]">
+                        {isCurrent && isPlaying ? (
+                          <PlayingEqBars className="mx-auto" />
+                        ) : (
+                          String(track.trackNumber).padStart(2, '0')
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p
+                          className={`text-sm font-semibold truncate ${
+                            isCurrent
+                              ? 'text-[var(--accent-ink)]'
+                              : 'text-[#111114] dark:text-[#F4F4F7]'
+                          }`}
+                        >
+                          {track.title}
+                        </p>
+                        <p className="text-xs font-mono text-[#8A8A94] dark:text-[#6C6C78]">
+                          {track.formatLabel}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="font-mono text-xs tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mr-2">
+                        {formatTimecode(track.durationSec)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onToggleFavorite(track.id)}
+                        aria-label={
+                          isFav
+                            ? `Remove '${track.title}' from favorites`
+                            : `Add '${track.title}' to favorites`
+                        }
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5C5C66] dark:text-[#9A9AA6]"
+                      >
+                        <Heart
+                          className={`w-4 h-4 ${
+                            isFav ? 'fill-[var(--accent-ink)] text-[var(--accent-ink)]' : ''
+                          }`}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAddToQueue(track.id)}
+                        aria-label={`Add '${track.title}' to queue`}
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5C5C66] dark:text-[#9A9AA6]"
+                      >
+                        <ListPlus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </li>
+                );
         })}
       </ul>
     </div>
@@ -787,47 +830,49 @@ export function ArtistDetailView({
       </button>
 
       {/* Ambient Circular Portrait Hero */}
-      <section className="relative overflow-hidden rounded-3xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#14141A] p-6 sm:p-8">
-        <AmbientArtworkBackdrop src={portraitSrc} intensity="immersive" />
+      <ScrollRise>
+        <section className="relative overflow-hidden rounded-3xl border hairline-border border-black/[0.07] dark:border-white/[0.08] bg-[#F4F4F8] dark:bg-[#14141A] p-6 sm:p-8">
+          <AmbientArtworkBackdrop src={portraitSrc} intensity="immersive" />
 
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-6 min-w-0">
-            <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-full overflow-hidden shadow-[0_20px_40px_-12px_rgba(0,0,0,0.45)] ring-2 ring-white/40 dark:ring-white/15 shrink-0">
-              <CoverArt
-                src={portraitSrc}
-                alt={artistName}
-                size="lg"
-                priority="high"
-                className="w-full h-full"
-              />
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-6 min-w-0">
+              <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-full overflow-hidden shadow-[0_20px_40px_-12px_rgba(0,0,0,0.45)] ring-2 ring-white/40 dark:ring-white/15 shrink-0">
+                <CoverArt
+                  src={portraitSrc}
+                  alt={artistName}
+                  size="lg"
+                  priority="high"
+                  className="w-full h-full"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent-ink)]">
+                  Artist
+                </p>
+                <h1 className="text-3xl sm:text-5xl font-bold tracking-[-0.03em] text-[#111114] dark:text-[#F4F4F7] mt-1 truncate">
+                  {artistName}
+                </h1>
+                <p className="text-xs font-mono tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mt-2">
+                  {albums.length} {albums.length === 1 ? 'album' : 'albums'} ·{' '}
+                  {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
+                </p>
+              </div>
             </div>
 
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent-ink)]">
-                Artist
-              </p>
-              <h1 className="text-3xl sm:text-5xl font-bold tracking-[-0.03em] text-[#111114] dark:text-[#F4F4F7] mt-1 truncate">
-                {artistName}
-              </h1>
-              <p className="text-xs font-mono tabular-nums text-[#5C5C66] dark:text-[#9A9AA6] mt-2">
-                {albums.length} {albums.length === 1 ? 'album' : 'albums'} ·{' '}
-                {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
-              </p>
-            </div>
+            {tracks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onPlayTrack(tracks[0].id, queueIds)}
+                className="min-h-[44px] px-6 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-sm font-semibold inline-flex items-center gap-2 self-start sm:self-auto shadow-[0_8px_22px_rgba(var(--accent-rgb),0.35)] shrink-0"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Play Artist</span>
+              </button>
+            )}
           </div>
-
-          {tracks.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onPlayTrack(tracks[0].id, queueIds)}
-              className="min-h-[44px] px-6 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-sm font-semibold inline-flex items-center gap-2 self-start sm:self-auto shadow-[0_8px_22px_rgba(var(--accent-rgb),0.35)] shrink-0"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>Play Artist</span>
-            </button>
-          )}
-        </div>
-      </section>
+        </section>
+      </ScrollRise>
 
       {albums.length > 0 && (
         <section className="space-y-4">
@@ -836,23 +881,25 @@ export function ArtistDetailView({
           </h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-5">
             {albums.map((album) => (
-              <button
-                key={album.id}
-                type="button"
-                onClick={() => onOpenAlbum(album.id)}
-                className="text-left group"
-              >
-                <div className="aspect-square rounded-2xl overflow-hidden shadow-md mb-2.5 bg-zinc-200 dark:bg-[#191920]">
-                  <CoverArt
-                    src={album.artworkUrl}
-                    alt={`${album.title} cover`}
-                    className="w-full h-full group-hover:scale-[1.04] transition-transform duration-300"
-                  />
-                </div>
-                <p className="text-sm font-semibold text-[#111114] dark:text-[#F4F4F7] truncate group-hover:text-[var(--accent-ink)] transition-colors">
-                  {album.title}
-                </p>
-              </button>
+              <ScrollRise key={album.id} innerClassName="h-full">
+                <button
+                  type="button"
+                  onClick={() => onOpenAlbum(album.id)}
+                  className="w-full h-full text-left group"
+                >
+                  <div className="aspect-square rounded-2xl overflow-hidden border hairline-border border-black/[0.05] dark:border-white/[0.07] shadow-md mb-2.5 bg-zinc-200 dark:bg-[#191920]">
+                    <CoverArt
+                      src={album.artworkUrl}
+                      alt={`${album.title} cover`}
+                      size="md"
+                      className="w-full h-full group-hover:scale-[1.04] transition-transform duration-300"
+                    />
+                  </div>
+                  <p className="text-sm font-semibold text-[#111114] dark:text-[#F4F4F7] truncate group-hover:text-[var(--accent-ink)] transition-colors">
+                    {album.title}
+                  </p>
+                </button>
+              </ScrollRise>
             ))}
           </div>
         </section>
@@ -862,7 +909,7 @@ export function ArtistDetailView({
         <h2 className="text-xl font-bold tracking-[-0.02em] text-[#111114] dark:text-[#F4F4F7]">
           All Tracks
         </h2>
-        <ul className="divide-y divide-black/[0.045] dark:divide-white/[0.045]">
+        <ul className="divide-y hairline-divide-y divide-black/[0.045] dark:divide-white/[0.045]">
           {tracks.map((track, idx) => {
             const isCurrent = track.id === currentTrackId;
             return (

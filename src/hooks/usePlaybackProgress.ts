@@ -3,8 +3,9 @@ import { playbackBridge } from '../services/playbackBridge';
 import type { PlaybackProgressSnapshot } from '../types/music';
 
 /**
- * Subscribes only leaf scrubbers, timecode readouts, and synced lyrics
- * to high-frequency playback position updates without re-rendering App.
+ * Subscribes scrub bars exclusively to frame-rate playback position updates
+ * when Now Playing is visible (and native/audio ticks otherwise) without
+ * triggering re-renders on text readouts, lyrics, or App.
  */
 export function usePlaybackProgress(): PlaybackProgressSnapshot {
   return useSyncExternalStore(

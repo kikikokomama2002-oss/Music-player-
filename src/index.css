@@ -8,19 +8,63 @@
 }
 
 :root {
-  --accent: #D8492A;
-  --accent-hover: #BA3E24;
-  --accent-ink: #C53F22;
+  --dpr: 1;
+  --hairline: calc(1px / max(1, var(--dpr)));
+
+  --accent-srgb: #18181B;
+  --accent-hover-srgb: #27272A;
+  --accent-ink-srgb: #18181B;
+  --accent-p3: var(--accent-srgb);
+  --accent-hover-p3: var(--accent-hover-srgb);
+  --accent-ink-p3: var(--accent-ink-srgb);
+
+  --accent: var(--accent-srgb);
+  --accent-hover: var(--accent-hover-srgb);
+  --accent-ink: var(--accent-ink-srgb);
   --accent-contrast: #FFFFFF;
-  --accent-rgb: 216, 73, 42;
+  --accent-rgb: 24, 24, 27;
+}
+
+@media (min-resolution: 2dppx) {
+  :root {
+    --dpr: 2;
+  }
+}
+
+@media (min-resolution: 3dppx) {
+  :root {
+    --dpr: 3;
+  }
+}
+
+@media (min-resolution: 4dppx) {
+  :root {
+    --dpr: 4;
+  }
 }
 
 .dark {
-  --accent: #D8492A;
-  --accent-hover: #E16145;
-  --accent-ink: #EE755A;
-  --accent-contrast: #FFFFFF;
-  --accent-rgb: 216, 73, 42;
+  --accent-srgb: #F4F4F7;
+  --accent-hover-srgb: #E4E4EA;
+  --accent-ink-srgb: #F4F4F7;
+  --accent-p3: var(--accent-srgb);
+  --accent-hover-p3: var(--accent-hover-srgb);
+  --accent-ink-p3: var(--accent-ink-srgb);
+
+  --accent: var(--accent-srgb);
+  --accent-hover: var(--accent-hover-srgb);
+  --accent-ink: var(--accent-ink-srgb);
+  --accent-contrast: #111114;
+  --accent-rgb: 244, 244, 247;
+}
+
+@media (color-gamut: p3) {
+  :root,
+  :root.dark {
+    --accent: var(--accent-p3, var(--accent-srgb));
+    --accent-hover: var(--accent-hover-p3, var(--accent-hover-srgb));
+    --accent-ink: var(--accent-ink-p3, var(--accent-ink-srgb));
+  }
 }
 
 @layer base {
@@ -59,6 +103,74 @@
 .px-safe {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Physical 1-pixel hairlines scaled by devicePixelRatio */
+@layer utilities {
+  .hairline-border:not(.border-0):not(.border-y-0):not(.border-t-0) {
+    border-top-width: var(--hairline);
+  }
+
+  .hairline-border:not(.border-0):not(.border-x-0):not(.border-r-0) {
+    border-right-width: var(--hairline);
+  }
+
+  .hairline-border:not(.border-0):not(.border-y-0):not(.border-b-0) {
+    border-bottom-width: var(--hairline);
+  }
+
+  .hairline-border:not(.border-0):not(.border-x-0):not(.border-l-0) {
+    border-left-width: var(--hairline);
+  }
+
+  .hairline-border-t:not(.border-0):not(.border-y-0):not(.border-t-0) {
+    border-top-width: var(--hairline);
+  }
+
+  .hairline-border-b:not(.border-0):not(.border-y-0):not(.border-b-0) {
+    border-bottom-width: var(--hairline);
+  }
+
+  .hairline-border-r:not(.border-0):not(.border-x-0):not(.border-r-0) {
+    border-right-width: var(--hairline);
+  }
+
+  .hairline-border-l:not(.border-0):not(.border-x-0):not(.border-l-0) {
+    border-left-width: var(--hairline);
+  }
+
+  .hairline-divider {
+    height: var(--hairline);
+  }
+
+  .hairline-divide-y:not(.divide-y-0) > :not(:last-child):not(.border-0):not(.border-y-0):not(.border-b-0) {
+    border-top-width: calc(var(--hairline) * var(--tw-divide-y-reverse, 0));
+    border-bottom-width: calc(
+      var(--hairline) * calc(1 - var(--tw-divide-y-reverse, 0))
+    );
+    border-bottom-style: solid;
+  }
+}
+
+/* Subtle tileable noise overlay to reduce 8-bit banding on large gradients */
+.dither-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 96px 96px;
+}
+
+/* Paint & layout isolation primitives for smooth compositing */
+.contain-paint {
+  contain: layout paint style;
+}
+
+.contain-layout-style {
+  contain: layout style;
+}
+
+.compositor-transition {
+  transition-property: transform, opacity;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Subtle unobtrusive scrollbars */

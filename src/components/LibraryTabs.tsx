@@ -35,7 +35,7 @@ export function LibraryTabs({
     <div
       role="tablist"
       aria-label="Library sections"
-      className="flex items-center gap-1 overflow-x-auto border-b border-black/[0.06] dark:border-white/[0.06] pb-0 -mx-1 px-1"
+      className="flex items-center gap-1 overflow-x-auto border-b hairline-border-b border-black/[0.06] dark:border-white/[0.06] pb-0 -mx-1 px-1"
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;

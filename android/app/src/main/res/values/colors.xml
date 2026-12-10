@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg_start">#FFFFFF</color>
+    <color name="widget_bg_end">#F4F4F8</color>
+    <color name="widget_bg_stroke">#E2E2EA</color>
+    <color name="widget_deck_bg">#EFEFF5</color>
+    <color name="widget_deck_stroke">#E1E1EB</color>
+    <color name="widget_art_bg">#EAEAF0</color>
+    <color name="widget_art_stroke">#DCDCE6</color>
+    <color name="widget_text_primary">#111114</color>
+    <color name="widget_text_secondary">#5C5C66</color>
+    <color name="widget_text_muted">#747480</color>
+    <color name="widget_icon_primary">#18181B</color>
+    <color name="widget_icon_muted">#6E6E78</color>
+    <color name="widget_play_bg">#18181B</color>
+    <color name="widget_play_fg">#FFFFFF</color>
+    <color name="widget_progress_bg">#DEDEE7</color>
+    <color name="widget_progress_fg">#18181B</color>
+    <color name="widget_accent_dot">#18181B</color>
+    <color name="widget_divider">#E6E6EE</color>
+</resources>
